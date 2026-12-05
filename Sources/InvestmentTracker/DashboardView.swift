@@ -18,10 +18,20 @@ struct DashboardView: View {
     @State private var pinned: String?
     @State private var hovered: String?
     @State private var importNoticeDismissed = false
+    /// Height of the visible page, and of everything above and around the chart, so the chart can take the rest.
+    @State private var viewportHeight: CGFloat = 0
+    @State private var reserved: CGFloat = 240
+
+    /// The chart fills whatever height the window has left over, so the whole dashboard fits without scrolling in
+    /// a small window and the chart grows when the window does.
+    private var chartHeight: CGFloat {
+        Theme.chartHeight(viewportHeight - 2 * Theme.pagePadding, reserving: reserved)
+    }
 
     var body: some View {
         if let latest = model.latest {
-            ScrollView { content(latest).padding(20) }
+            ScrollView { content(latest).padding(Theme.pagePadding) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
                 .navigationTitle("Dashboard")
         } else {
             ContentUnavailableView {
@@ -42,64 +52,71 @@ struct DashboardView: View {
         let thisYear = model.goals.first { $0.month.prefix(4) == latest.month.prefix(4) }
             .flatMap { g in goalResults([g], series: model.series).first }
 
-        VStack(alignment: .leading, spacing: 16) {
-            if let r = model.importReport, !importNoticeDismissed {
-                HStack {
-                    Label("Copied your ledger from the web app: \(r.months) months, \(r.balances) balances, every month's total checked.",
-                          systemImage: "checkmark.seal")
-                    Spacer()
-                    Button("Dismiss") { importNoticeDismissed = true }.buttonStyle(.borderless)
+        VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
+            VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
+                if let r = model.importReport, !importNoticeDismissed {
+                    HStack {
+                        Label("Copied your ledger from the web app: \(r.months) months, \(r.balances) balances, every month's total checked.",
+                              systemImage: "checkmark.seal")
+                        Spacer()
+                        Button("Dismiss") { importNoticeDismissed = true }.buttonStyle(.borderless)
+                    }
+                    .font(.callout).padding(10)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.good.opacity(0.12)))
                 }
-                .font(.callout).padding(10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.good.opacity(0.12)))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text(Fmt.money(latest.totalCents, decimals: false))
+                            .font(.system(size: 34, weight: .semibold)).monospacedDigit()
+                        if latest.momCents != nil {
+                            Text("\(Fmt.signedMoney(latest.momCents)) (\(Fmt.signedPct(latest.momPct))) vs last month")
+                                .foregroundStyle(Theme.change(latest.momCents)).monospacedDigit()
+                        }
+                        if latest.incomplete { Badge("Incomplete month", warn: true) }
+                    }
+                    if let r = thisYear { goalSummary(r) }
+                }
+
+                Card {
+                    HStack {
+                        Picker("Chart", selection: $tab) {
+                            ForEach(DashboardTab.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        Spacer()
+                        Picker("Time range", selection: $range) {
+                            ForEach(ChartRange.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .opacity(tab == .projection ? 0 : 1) // the projection always uses the last 3 years
+                        .disabled(tab == .projection)
+                    }
+                    Divider()
+
+                    switch tab {
+                    case .netWorth:
+                        Picker("Break down by", selection: $dim) {
+                            ForEach(ChartDimension.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .onChange(of: dim) { isolated = nil; hovered = nil }
+                        NetWorthChart(points: visible, dim: dim, keys: keys, shown: shown, goalLine: goalLine,
+                                      hovered: $hovered, pinned: $pinned)
+                            .frame(height: chartHeight)
+                        if dim != .total { legend(keys) }
+                        if !goalLine.isEmpty { GoalLegend() }
+                    case .change:
+                        ChangeChartView(series: model.series, months: range.rawValue, chartHeight: chartHeight)
+                    case .projection:
+                        ProjectionChartView(series: model.series, goals: model.goals, plan: model.plan, chartHeight: chartHeight)
+                    }
+                }
             }
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 14) {
-                    Text(Fmt.money(latest.totalCents, decimals: false))
-                        .font(.system(size: 34, weight: .semibold)).monospacedDigit()
-                    if latest.momCents != nil {
-                        Text("\(Fmt.signedMoney(latest.momCents)) (\(Fmt.signedPct(latest.momPct))) vs last month")
-                            .foregroundStyle(Theme.change(latest.momCents)).monospacedDigit()
-                    }
-                    if latest.incomplete { Badge("Incomplete month", warn: true) }
-                }
-                if let r = thisYear { goalSummary(r) }
-            }
-
-            Card {
-                HStack {
-                    Picker("Chart", selection: $tab) {
-                        ForEach(DashboardTab.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    Spacer()
-                    Picker("Time range", selection: $range) {
-                        ForEach(ChartRange.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    .opacity(tab == .projection ? 0 : 1) // the projection always uses the last 3 years
-                    .disabled(tab == .projection)
-                }
-                Divider()
-
-                switch tab {
-                case .netWorth:
-                    Picker("Break down by", selection: $dim) {
-                        ForEach(ChartDimension.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    .onChange(of: dim) { isolated = nil; hovered = nil }
-                    NetWorthChart(points: visible, dim: dim, keys: keys, shown: shown, goalLine: goalLine,
-                                  hovered: $hovered, pinned: $pinned)
-                        .frame(height: 360)
-                    if dim != .total { legend(keys) }
-                    if !goalLine.isEmpty { GoalLegend() }
-                case .change:
-                    ChangeChartView(series: model.series, months: range.rawValue)
-                case .projection:
-                    ProjectionChartView(series: model.series, goals: model.goals, plan: model.plan)
-                }
+            // Everything here except the chart itself is what the chart has to leave room for.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                let r = h - chartHeight
+                if abs(r - reserved) > 1 { reserved = r }
             }
 
             if tab == .netWorth, let pinned, let detail = model.series.first(where: { $0.month == pinned }) {

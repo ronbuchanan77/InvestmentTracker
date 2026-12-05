@@ -477,20 +477,21 @@ public final class LedgerService: @unchecked Sendable {
         }
     }
 
-    /// Moves an account one place up or down in the display order (swapping sort_order with its neighbour).
-    public func moveAccount(_ id: String, up: Bool) throws {
+    /// Moves an account to just before `targetId` in the display order (nil puts it last), as a drag and drop does.
+    /// Active accounts always stay above inactive ones, so a drop past its group's edge lands at that edge.
+    /// The new order is saved as distinct sort_order values (10, 20, 30...).
+    public func moveAccount(_ id: String, before targetId: String?) throws {
         try db.tx {
             var list = try listAccounts()
-            // Make sort orders distinct first, so a swap always changes the order.
-            if Set(list.map(\.sortOrder)).count != list.count {
-                for (i, a) in list.enumerated() { try db.run("UPDATE accounts SET sort_order = ? WHERE id = ?", (i + 1) * 10, a.id) }
-                list = try listAccounts()
-            }
             guard let i = list.firstIndex(where: { $0.id == id }) else { throw LedgerError(404, "Unknown account \"\(id)\".") }
-            let j = up ? i - 1 : i + 1
-            guard list.indices.contains(j), list[j].active == list[i].active else { return } // stays within its group
-            try db.run("UPDATE accounts SET sort_order = ? WHERE id = ?", list[j].sortOrder, list[i].id)
-            try db.run("UPDATE accounts SET sort_order = ? WHERE id = ?", list[i].sortOrder, list[j].id)
+            if targetId == id { return }
+            let moving = list.remove(at: i)
+            let at = targetId.flatMap { t in list.firstIndex { $0.id == t } } ?? list.count
+            list.insert(moving, at: at)
+            list = list.filter(\.active) + list.filter { !$0.active } // stays within its group
+            for (n, a) in list.enumerated() where a.sortOrder != (n + 1) * 10 {
+                try db.run("UPDATE accounts SET sort_order = ? WHERE id = ?", (n + 1) * 10, a.id)
+            }
         }
     }
 

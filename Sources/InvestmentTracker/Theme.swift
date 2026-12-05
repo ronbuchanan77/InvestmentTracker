@@ -57,6 +57,23 @@ enum Theme {
     }
 
     static func change(_ cents: Int64?) -> Color { (cents ?? 0) >= 0 ? good : bad }
+
+    // Layout, shared by the pages so they line up and scale the same way.
+    /// Space between the window edge and a page's content.
+    static let pagePadding: CGFloat = 20
+    /// Space between the cards on a page.
+    static let sectionSpacing: CGFloat = 16
+    /// Widest a form page (like Enter balances) gets; wider windows leave the extra space beside it.
+    static let maxFormWidth: CGFloat = 960
+    /// Charts grow with the window but never get shorter than this, so a small window still reads well.
+    static let minChartHeight: CGFloat = 220
+    /// …or taller than this, so a full-screen window doesn't stretch them into a wall.
+    static let maxChartHeight: CGFloat = 640
+
+    /// Chart height that fills `available` points after `reserved` points of other content, within the limits above.
+    static func chartHeight(_ available: CGFloat, reserving reserved: CGFloat) -> CGFloat {
+        min(max(available - reserved, minChartHeight), maxChartHeight)
+    }
 }
 
 /// Small capsule label, like the web app's .badge.

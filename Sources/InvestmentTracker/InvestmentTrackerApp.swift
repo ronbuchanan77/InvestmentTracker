@@ -11,7 +11,8 @@ struct InvestmentTrackerApp: App {
         Window("Investment Tracker", id: "main") {
             ContentView()
                 .environment(model)
-                .task { model.open() }
+                .background(WindowCloseGuard(model: model))
+                .task { delegate.model = model; model.open() }
         }
         .defaultSize(width: 1180, height: 820)
         .commands {
@@ -39,6 +40,15 @@ struct InvestmentTrackerApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var model: AppModel?
+
+    /// Quitting with unsaved edits asks Save / Discard / Cancel first.
+    @MainActor
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model, !model.pagesWithUnsavedEdits.isEmpty else { return .terminateNow }
+        model.confirmLeaving(model.pagesWithUnsavedEdits) { ok in NSApp.reply(toApplicationShouldTerminate: ok) }
+        return .terminateLater
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Also behave like a normal app when launched straight from `swift run` (outside the .app bundle).
         NSApp.setActivationPolicy(.regular)
@@ -57,9 +67,10 @@ struct ContentView: View {
                 // .tag must stay the outermost modifier: under another modifier the List can't see it, falls back
                 // to the item's String id, and no longer matches the SidebarItem selection (rows stop responding).
                 Label(s.rawValue, systemImage: s.symbol)
-                    .badge(s == .settings && model.settingsDirty ? Text("Unsaved").foregroundStyle(Theme.warn) : nil)
+                    .badge(model.hasUnsavedEdits(s) ? Text("Unsaved").foregroundStyle(Theme.warn) : nil)
                     .tag(s)
             }
+            .id(model.sidebarRefresh)
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
         } detail: {
             VStack(spacing: 0) {

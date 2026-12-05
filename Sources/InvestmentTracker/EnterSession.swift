@@ -30,6 +30,18 @@ final class EnterSession {
     var unset: [MonthRow] { rows.filter { !entered.contains($0.id) } }
     var total: Int64 { rows.reduce(0) { $0 + (Fmt.parseCents(vals[$1.id] ?? "") ?? 0) } }
 
+    /// True once a balance has been typed, copied or captured for this month and not yet saved.
+    var hasUnsavedChanges: Bool { !entered.isEmpty }
+
+    /// Why Save is unavailable right now, or nil if it can be tried.
+    var saveBlocker: String? {
+        if !busy.isEmpty { return "A capture is still being read." }
+        if !unset.isEmpty {
+            return "\(unset.count) account\(unset.count > 1 ? "s" : "") still need\(unset.count > 1 ? "" : "s") a balance, so \(Fmt.monthLabel(month)) can't be saved yet."
+        }
+        return nil
+    }
+
     /// Switches month. Every month starts from a clean slate: $0.00 in red until captured, typed or filled.
     /// Future months are never entered: asking for one lands on the current month.
     func load(_ requested: String) {
