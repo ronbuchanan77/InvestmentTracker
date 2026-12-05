@@ -123,13 +123,6 @@ struct DashboardView: View {
             Text("\(String(r.goal.year)) goal \(Fmt.money(r.goal.cents, decimals: false))")
             Button { model.section = .settings } label: { Image(systemName: "pencil") }
                 .buttonStyle(.borderless).help("Edit goals")
-            if let d = r.differenceCents {
-                let label = switch r.status {
-                case .met: "met by"; case .missed: "missed by"
-                case .ahead: "ahead of the goal line by"; default: "behind the goal line by"
-                }
-                Text("\(label) \(Fmt.money(abs(d), decimals: false))").foregroundStyle(Theme.change(d))
-            }
         }
         .font(.callout).monospacedDigit()
     }
