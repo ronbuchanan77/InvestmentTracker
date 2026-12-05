@@ -84,18 +84,17 @@ struct StepTooltip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(step.label).font(.headline)
-            row(step.from.map(Fmt.monthLabel) ?? "Start", Text(Fmt.money(step.startCents)))
-            row(Fmt.monthLabel(step.to), Text(Fmt.money(step.endCents)))
-            row("Change", Text("\(Fmt.signedMoney(step.changeCents)) (\(Fmt.signedPct(step.pct)))")
-                .bold().foregroundStyle(Theme.change(step.changeCents)))
+            Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 4) {
+                tooltipRow(step.from.map(Fmt.monthLabel) ?? "Start", Text(Fmt.money(step.startCents)))
+                tooltipRow(Fmt.monthLabel(step.to), Text(Fmt.money(step.endCents)))
+                tooltipRow("Change", Text(Fmt.signedMoney(step.changeCents)).bold().foregroundStyle(Theme.change(step.changeCents)),
+                           note: Text("(\(Fmt.signedPct(step.pct)))").bold().foregroundStyle(Theme.change(step.changeCents)))
+            }
             if step.incomplete { Badge("Includes an incomplete month", warn: true) }
         }
         .font(.callout).monospacedDigit()
         .padding(10)
         .frame(width: 280)
         .background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial).shadow(radius: 3))
-    }
-    private func row(_ label: String, _ value: Text) -> some View {
-        HStack { Text(label).foregroundStyle(.secondary); Spacer(); value }
     }
 }

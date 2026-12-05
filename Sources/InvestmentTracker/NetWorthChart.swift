@@ -104,20 +104,23 @@ struct ChartTooltip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(Fmt.monthLabel(point.month)).font(.headline)
-            row("Net worth", Text(Fmt.money(point.totalCents)).bold())
-            row("Change vs last month",
-                Text("\(Fmt.signedMoney(point.momCents)) (\(Fmt.signedPct(point.momPct)))").foregroundStyle(Theme.change(point.momCents)))
-            if let g = goalCents {
-                row("Goal line", Text(Fmt.money(g, decimals: false)).foregroundStyle(Theme.goal))
-                let d = point.totalCents - g
-                row(d >= 0 ? "Ahead of goal line" : "Behind goal line", Text(Fmt.money(abs(d), decimals: false)).foregroundStyle(Theme.change(d)))
-            }
-            if point.incomplete {
-                Badge("Incomplete: \(point.missing.count) account\(point.missing.count > 1 ? "s" : "") missing", warn: true)
-            }
-            if dim != .total {
-                Divider()
-                ForEach(dim.keys(in: [point]), id: \.self) { k in row(k, Text(Fmt.money(dim.split(point)[k]))) }
+            // One grid for every amount, so the split rows line up with the totals above them.
+            Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 4) {
+                tooltipRow("Net worth", Text(Fmt.money(point.totalCents)).bold())
+                tooltipRow("Change vs last month", Text(Fmt.signedMoney(point.momCents)).foregroundStyle(Theme.change(point.momCents)),
+                           note: Text("(\(Fmt.signedPct(point.momPct)))").foregroundStyle(Theme.change(point.momCents)))
+                if let g = goalCents {
+                    tooltipRow("Goal line", Text(Fmt.money(g)).foregroundStyle(Theme.goal))
+                    let d = point.totalCents - g
+                    tooltipRow(d >= 0 ? "Ahead of goal line" : "Behind goal line", Text(Fmt.money(abs(d))).foregroundStyle(Theme.change(d)))
+                }
+                if point.incomplete {
+                    Badge("Incomplete: \(point.missing.count) account\(point.missing.count > 1 ? "s" : "") missing", warn: true)
+                }
+                if dim != .total {
+                    Divider()
+                    ForEach(dim.keys(in: [point]), id: \.self) { k in tooltipRow(k, Text(Fmt.money(dim.split(point)[k]))) }
+                }
             }
             Text("Click to pin the account breakdown.").font(.caption).foregroundStyle(.secondary).padding(.top, 2)
         }
@@ -125,9 +128,5 @@ struct ChartTooltip: View {
         .padding(10)
         .frame(width: 290)
         .background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial).shadow(radius: 3))
-    }
-
-    private func row(_ label: String, _ value: Text) -> some View {
-        HStack { Text(label).foregroundStyle(.secondary); Spacer(); value }
     }
 }
