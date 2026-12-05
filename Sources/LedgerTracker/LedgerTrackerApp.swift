@@ -14,6 +14,15 @@ struct LedgerTrackerApp: App {
                 .task { model.open() }
         }
         .defaultSize(width: 1180, height: 820)
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Enter Balances") { model.section = .enter }.keyboardShortcut("n", modifiers: .command)
+            }
+        }
+
+        Settings {
+            SettingsView().environment(model)
+        }
     }
 }
 
@@ -40,6 +49,8 @@ struct ContentView: View {
             switch model.section ?? .dashboard {
             case .dashboard: DashboardView()
             case .ledger: LedgerView()
+            case .enter: EnterView()
+            case .accounts: AccountsView()
             case let other:
                 ContentUnavailableView(other.rawValue, systemImage: other.symbol,
                                        description: Text("Coming in a later phase of the Mac app."))

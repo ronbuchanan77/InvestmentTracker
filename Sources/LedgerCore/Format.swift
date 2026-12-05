@@ -88,6 +88,17 @@ public enum Fmt {
         return o1 ? nil : w + frac
     }
 
+    /// Tidies a typed amount into "$1,234.56" once it parses; leaves invalid text alone so the error stays visible.
+    public static func tidyMoneyInput(_ raw: String) -> String { parseCents(raw).map { money($0) } ?? raw }
+
+    /// Adds `delta` months to "YYYY-MM".
+    public static func addMonths(_ m: String, _ delta: Int) -> String {
+        let p = m.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 2 else { return m }
+        let idx = p[0] * 12 + (p[1] - 1) + delta
+        return String(format: "%04d-%02d", idx / 12, idx % 12 + 1)
+    }
+
     /// Current month as "YYYY-MM".
     public static func currentMonth(_ date: Date = Date()) -> String {
         let c = Calendar.current.dateComponents([.year, .month], from: date)

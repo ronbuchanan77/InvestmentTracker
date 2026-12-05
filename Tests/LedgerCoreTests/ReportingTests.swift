@@ -70,3 +70,11 @@ private func point(_ month: String, _ total: Int64, incomplete: Bool = false) ->
     #expect(ChartDimension.bucket.keys(in: [p]) == ["Registered", "TFSA"])
     #expect(ChartDimension.total.keys(in: [p]) == ["Net worth"])
 }
+
+@Test func tidyAndMonthArithmetic() {
+    #expect(Fmt.tidyMoneyInput("1234.5") == "$1,234.50")
+    #expect(Fmt.tidyMoneyInput("12a") == "12a")
+    #expect(Fmt.addMonths("2026-12", 1) == "2027-01")
+    #expect(Fmt.addMonths("2026-01", -1) == "2025-12")
+    #expect(Fmt.addMonths("2026-05", -17) == "2024-12")
+}

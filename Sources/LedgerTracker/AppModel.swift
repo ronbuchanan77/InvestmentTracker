@@ -51,10 +51,22 @@ final class AppModel {
         }
     }
 
+    /// Bumped after every change, so views that read the ledger directly know to refresh.
+    private(set) var revision = 0
+
     func reload() throws {
         guard let ledger else { return }
         series = try ledger.buildSeries()
         accounts = try ledger.listAccounts()
+        revision += 1
+    }
+
+    /// Runs a change, then reloads. Returns false (and shows the error) if it failed.
+    @discardableResult
+    func change(_ body: (LedgerService) throws -> Void) -> Bool {
+        guard let ledger else { return false }
+        do { try body(ledger); try reload(); return true }
+        catch { errorMessage = error.localizedDescription; try? reload(); return false }
     }
 
     /// Runs a ledger call, turning a thrown error into the alert.

@@ -462,6 +462,38 @@ public final class LedgerService: @unchecked Sendable {
         }
     }
 
+    /// Saves the capture settings (the web app's PUT /api/settings). nil leaves a value unchanged.
+    public func saveSettings(toleranceCents: Int? = nil, holderRon: String? = nil, holderMel: String? = nil) throws {
+        if let t = toleranceCents, !(0...100_000).contains(t) {
+            throw LedgerError(400, "Tolerance must be a whole number of cents between 0 and 100000.")
+        }
+        let names = [("holder_ron", holderRon), ("holder_mel", holderMel)].compactMap { k, v in
+            v.map { (k, $0.trimmingCharacters(in: .whitespaces)) }
+        }
+        if names.contains(where: { $0.1.isEmpty }) { throw LedgerError(400, "Names cannot be empty.") }
+        try db.tx {
+            if let t = toleranceCents { try setSetting("checksum_tolerance_cents", String(t)) }
+            for (k, v) in names { try setSetting(k, v) }
+        }
+    }
+
+    /// Moves an account one place up or down in the display order (swapping sort_order with its neighbour).
+    public func moveAccount(_ id: String, up: Bool) throws {
+        try db.tx {
+            var list = try listAccounts()
+            // Make sort orders distinct first, so a swap always changes the order.
+            if Set(list.map(\.sortOrder)).count != list.count {
+                for (i, a) in list.enumerated() { try db.run("UPDATE accounts SET sort_order = ? WHERE id = ?", (i + 1) * 10, a.id) }
+                list = try listAccounts()
+            }
+            guard let i = list.firstIndex(where: { $0.id == id }) else { throw LedgerError(404, "Unknown account \"\(id)\".") }
+            let j = up ? i - 1 : i + 1
+            guard list.indices.contains(j), list[j].active == list[i].active else { return } // stays within its group
+            try db.run("UPDATE accounts SET sort_order = ? WHERE id = ?", list[j].sortOrder, list[i].id)
+            try db.run("UPDATE accounts SET sort_order = ? WHERE id = ?", list[i].sortOrder, list[j].id)
+        }
+    }
+
     /// Settings used by the capture engine, with defaults.
     public func captureConfig() throws -> (toleranceCents: Int, names: [String: String]) {
         let s = try getSettings()

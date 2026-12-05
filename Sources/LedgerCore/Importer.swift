@@ -3,9 +3,12 @@
 import Foundation
 
 public enum LedgerLocation {
-    /// ~/Library/Application Support/LedgerTracker
+    /// ~/Library/Application Support/LedgerTracker, or LEDGER_DATA_DIR when set (used to try the app on a scratch copy).
     public static var appSupportDir: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let dir = ProcessInfo.processInfo.environment["LEDGER_DATA_DIR"], !dir.isEmpty {
+            return URL(fileURLWithPath: dir, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("LedgerTracker", isDirectory: true)
     }
     /// The Mac app's own ledger.

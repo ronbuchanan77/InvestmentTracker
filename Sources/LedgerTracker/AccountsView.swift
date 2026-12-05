@@ -1,0 +1,155 @@
+import LedgerCore
+import SwiftUI
+
+let TAX_BUCKETS = ["Registered", "Spousal RRSP", "TFSA", "Non-Registered"]
+
+/// Account IDs never change. Aliases, owners, tax buckets, order and the active flag can.
+struct AccountsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var registering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Account IDs never change. Aliases, owners, tax buckets, order and the active flag can. Only the last four digits of an account number are shown.")
+                .font(.callout).foregroundStyle(.secondary)
+            Table(model.accounts) {
+                TableColumn("Order") { a in
+                    HStack(spacing: 2) {
+                        Button { move(a, up: true) } label: { Image(systemName: "chevron.up") }
+                            .help("Move up").disabled(isFirst(a))
+                        Button { move(a, up: false) } label: { Image(systemName: "chevron.down") }
+                            .help("Move down").disabled(isLast(a))
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .width(46)
+                TableColumn("Account") { a in
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text(a.name)
+                            if let l4 = a.last4, !a.name.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
+                        }
+                        Text("\(a.institution) · \(a.accountType)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .opacity(a.active ? 1 : 0.55)
+                }
+                .width(min: 170, ideal: 220)
+                TableColumn("Alias") { a in
+                    CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(a.name)") { v in
+                        model.change { try $0.updateAccount(a.id, AccountPatch(alias: v)) }
+                    }
+                }
+                .width(min: 120, ideal: 170)
+                TableColumn("Owner") { a in
+                    Picker("Owner of \(a.name)", selection: Binding(get: { a.owner }, set: { o in
+                        model.change { try $0.updateAccount(a.id, AccountPatch(owner: o)) }
+                    })) { ForEach(OWNERS, id: \.self) { Text($0).tag($0) } }
+                    .labelsHidden()
+                }
+                .width(86)
+                TableColumn("Tax bucket") { a in
+                    CommitField(value: a.taxBucket, placeholder: "Tax bucket", label: "Tax bucket for \(a.name)", suggestions: TAX_BUCKETS) { v in
+                        let t = v.trimmingCharacters(in: .whitespaces)
+                        if t.isEmpty { return false } // the web app ignores an emptied bucket too
+                        return model.change { try $0.updateAccount(a.id, AccountPatch(taxBucket: t)) }
+                    }
+                }
+                .width(min: 110, ideal: 130)
+                TableColumn("Active") { a in
+                    Toggle("\(a.name) active", isOn: Binding(get: { a.active }, set: { on in
+                        model.change { try $0.updateAccount(a.id, AccountPatch(active: on)) }
+                    }))
+                    .labelsHidden()
+                }
+                .width(50)
+            }
+        }
+        .padding(16)
+        .navigationTitle("Accounts")
+        .toolbar {
+            Button { registering = true } label: { Label("Register Account", systemImage: "plus") }
+                .help("Register an account")
+        }
+        .sheet(isPresented: $registering) { RegisterAccountSheet() }
+    }
+
+    // Moving only swaps within the active (or inactive) group, matching LedgerService.moveAccount.
+    private func group(_ a: Account) -> [Account] { model.accounts.filter { $0.active == a.active } }
+    private func isFirst(_ a: Account) -> Bool { group(a).first?.id == a.id }
+    private func isLast(_ a: Account) -> Bool { group(a).last?.id == a.id }
+    private func move(_ a: Account, up: Bool) { model.change { try $0.moveAccount(a.id, up: up) } }
+}
+
+/// A text field that saves when you press Return or leave it, and reverts if the save is refused.
+struct CommitField: View {
+    let value: String
+    let placeholder: String
+    let label: String
+    var suggestions: [String] = []
+    /// Returns true if the new value was saved.
+    let commit: (String) -> Bool
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(label, text: $text, prompt: Text(placeholder))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .focused($focused)
+            .textInputSuggestions {
+                ForEach(suggestions.filter { text.isEmpty || $0.localizedCaseInsensitiveContains(text) }, id: \.self) {
+                    Text($0).textInputCompletion($0)
+                }
+            }
+            .onAppear { text = value }
+            .onChange(of: value) { if !focused { text = value } }
+            .onSubmit(save)
+            .onChange(of: focused) { if !focused { save() } }
+            .accessibilityLabel(label)
+    }
+
+    private func save() {
+        guard text != value else { return }
+        if !commit(text) { text = value }
+    }
+}
+
+struct RegisterAccountSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var institution = "Aligned"
+    @State private var name = ""
+    @State private var number = ""
+    @State private var owner = "Ron"
+    @State private var type = "TFSA"
+    @State private var bucket = "TFSA"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Register an account").font(.headline)
+            Form {
+                TextField("Institution", text: $institution)
+                TextField("Name", text: $name, prompt: Text("Ron TFSA"))
+                TextField("Account number", text: $number, prompt: Text("Optional"))
+                Picker("Owner", selection: $owner) { ForEach(OWNERS, id: \.self) { Text($0).tag($0) } }
+                TextField("Type", text: $type)
+                Picker("Tax bucket", selection: $bucket) { ForEach(TAX_BUCKETS, id: \.self) { Text($0).tag($0) } }
+            }
+            Text("With an account number, the account's ID is the institution plus the number, and only its last four digits are shown.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Register Account", action: save).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || institution.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    private func save() {
+        let a = NewAccount(institution: institution, name: name, accountNumber: number, owner: owner, accountType: type, taxBucket: bucket)
+        if model.change({ try $0.createAccount(a) }) { dismiss() }
+    }
+}

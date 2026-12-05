@@ -6,6 +6,8 @@ struct LedgerView: View {
     @Environment(AppModel.self) private var model
     @State private var data: MonthData?
     @State private var historyFor: String?
+    @State private var adjusting: MonthRow?
+    @State private var deleting: MonthRow?
 
     var body: some View {
         @Bindable var model = model
@@ -31,7 +33,20 @@ struct LedgerView: View {
             detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle("Ledger")
-        .task(id: "\(model.ledgerMonth)|\(model.series.count)") { data = model.month(model.ledgerMonth) }
+        .task(id: "\(model.ledgerMonth)|\(model.revision)") { data = model.month(model.ledgerMonth) }
+        .sheet(item: $adjusting) { r in AdjustSheet(month: model.ledgerMonth, row: r) }
+        .confirmationDialog(
+            deleting.map { "Delete the \(Fmt.monthLabel(model.ledgerMonth)) balance for \($0.account.displayName)?" } ?? "",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            presenting: deleting
+        ) { r in
+            Button("Delete Balance", role: .destructive) {
+                let m = model.ledgerMonth
+                model.change { try $0.deleteBalance(m, r.id) }
+            }
+        } message: { r in
+            Text("\(Fmt.money(r.balanceCents)) will be removed from \(Fmt.monthLabel(model.ledgerMonth)). The account itself stays, and the deletion is kept in its history.")
+        }
     }
 
     @ViewBuilder
@@ -43,7 +58,7 @@ struct LedgerView: View {
                 Spacer()
                 Button("Enter balances") { model.section = .enter }
             }
-            Text("Click the clock to see where a number came from. Adjusting and deleting balances arrive in the next phase.")
+            Text("Click an amount to adjust it. Click the clock to see where a number came from.")
                 .font(.callout).foregroundStyle(.secondary)
 
             if let data, data.exists {
@@ -73,7 +88,7 @@ struct LedgerView: View {
                     Text(r.account.institution + (r.account.active ? "" : " · inactive")).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .width(min: 150, ideal: 190)
+            .width(min: 150, ideal: 180)
             TableColumn("Owner") { r in
                 Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
             }
@@ -83,7 +98,11 @@ struct LedgerView: View {
             TableColumn("Balance") { r in
                 HStack {
                     Spacer()
-                    if let c = r.balanceCents { Text(Fmt.money(c)).monospacedDigit() } else { Badge("Missing", warn: true) }
+                    if let c = r.balanceCents {
+                        Button(Fmt.money(c)) { adjusting = r }
+                            .buttonStyle(.plain).monospacedDigit()
+                            .help("Click to adjust")
+                    } else { Badge("Missing", warn: true) }
                 }
             }
             .width(115)
@@ -97,20 +116,70 @@ struct LedgerView: View {
             .width(80)
             TableColumn("") { r in
                 if r.balanceCents != nil {
-                    Button { historyFor = historyFor == r.id ? nil : r.id } label: {
-                        Image(systemName: "clock.arrow.circlepath")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("History: where this number came from")
-                    .accessibilityLabel("History")
+                    HStack(spacing: 6) {
+                        Button { historyFor = historyFor == r.id ? nil : r.id } label: {
+                            Image(systemName: "clock.arrow.circlepath")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("History: where this number came from")
+                        .accessibilityLabel("History")
                         .popover(isPresented: Binding(get: { historyFor == r.id }, set: { if !$0 { historyFor = nil } }),
                                  arrowEdge: .trailing) {
                             HistoryView(name: r.account.displayName, entries: model.audit(model.ledgerMonth, r.id))
                         }
+                        Menu {
+                            Button("Adjust Balance…") { adjusting = r }
+                            Button("Delete Balance…", role: .destructive) { deleting = r }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help("Adjust or delete this balance")
+                        .accessibilityLabel("Actions")
+                    }
+                } else {
+                    Button("Enter") { model.section = .enter }.buttonStyle(.link).font(.caption)
                 }
             }
-            .width(28)
+            .width(52)
         }
+    }
+}
+
+/// Changes a committed balance (REQ-19). The first value ever saved is kept as the original.
+struct AdjustSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let month: String
+    let row: MonthRow
+    @State private var text = ""
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Adjust \(row.account.displayName)").font(.headline)
+            Text(Fmt.monthLabel(month)).foregroundStyle(.secondary)
+            LabeledContent("Current balance", value: Fmt.money(row.balanceCents)).monospacedDigit()
+            if row.adjusted { LabeledContent("Original value", value: Fmt.money(row.originalCents)).monospacedDigit() }
+            LabeledContent("New balance") {
+                MoneyField(text: $text, invalid: error != nil, label: "New balance")
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(Theme.bad) }
+            Text("The original value is kept in the history.").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Change Balance", action: save).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+        .onAppear { text = Fmt.money(row.balanceCents) }
+    }
+
+    private func save() {
+        guard let cents = Fmt.parseCents(text) else { error = "Enter a non-negative amount such as 12,345.67."; return }
+        if cents == row.balanceCents { dismiss(); return }
+        let (m, id) = (month, row.id)
+        if model.change({ try $0.adjustBalance(m, id, cents) }) { dismiss() }
     }
 }
 

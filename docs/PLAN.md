@@ -53,6 +53,7 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 - **Done when:** the Mac app shows the same numbers as the web app for any month.
 
 ### 3. Editing
+- **✅ Built 2026-12-04.** Plus account reordering (up/down) and ⌘N for Enter balances. Run against a scratch copy with `open -n --env LEDGER_DATA_DIR=<folder> "build/Ledger Tracker.app"`.
 - Enter balances: month picker, fill blanks from last month, save (one transaction, audited).
 - Ledger: inline adjust with confirmation (keeps original value), delete a balance.
 - Accounts: alias, owner, tax bucket, active, sort order, add account.

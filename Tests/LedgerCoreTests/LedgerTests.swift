@@ -161,3 +161,28 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
     expectError("Name cannot be empty") { try L.updateAccount("SUNLIFE-RRSP", AccountPatch(name: " ")) }
     expectError("Unknown account") { try L.updateAccount("NOPE", AccountPatch(name: "x")) }
 }
+
+@Test func saveSettingsValidatesLikeTheWebApp() throws {
+    let L = try fresh()
+    #expect(try L.captureConfig().toleranceCents == 5)
+    #expect(try L.captureConfig().names["Ron"] == "RONALD BUCHANAN")
+    try L.saveSettings(toleranceCents: 25, holderRon: "  RON B ", holderMel: "MEL B")
+    #expect(try L.captureConfig().toleranceCents == 25)
+    #expect(try L.captureConfig().names == ["Ron": "RON B", "Mel": "MEL B"])
+    expectError("between 0 and 100000") { try L.saveSettings(toleranceCents: -1) }
+    expectError("Names cannot be empty") { try L.saveSettings(toleranceCents: 7, holderRon: " ") }
+    #expect(try L.captureConfig().toleranceCents == 25) // nothing saved from the rejected call
+}
+
+@Test func moveAccountSwapsWithNeighbourWithinActiveGroup() throws {
+    let L = try fresh()
+    let ids = { try L.listAccounts().map(\.id) }
+    #expect(try ids().prefix(2) == ["SUNLIFE-DCPP", "SUNLIFE-DPSP"])
+    try L.moveAccount("SUNLIFE-DPSP", up: true)
+    #expect(try ids().prefix(2) == ["SUNLIFE-DPSP", "SUNLIFE-DCPP"])
+    try L.moveAccount("SUNLIFE-DPSP", up: true) // already first: no change
+    #expect(try ids().first == "SUNLIFE-DPSP")
+    try L.updateAccount("CASH-FOR-INVESTING", AccountPatch(active: false))
+    try L.moveAccount("MANULIFE-MEL-RRSP", up: false) // next one is inactive: stays put
+    #expect(try ids().suffix(2) == ["MANULIFE-MEL-RRSP", "CASH-FOR-INVESTING"])
+}
