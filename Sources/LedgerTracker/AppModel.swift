@@ -28,6 +28,10 @@ final class AppModel {
     private(set) var accounts: [Account] = []
     /// Annual goals for the total balance, oldest year first.
     private(set) var goals: [AnnualGoal] = []
+    /// The savings plan behind the Projection tab.
+    private(set) var plan: SavingsPlan = .standard
+    /// Unsaved edits on the Settings page; kept here so they survive switching pages. nil when nothing is pending.
+    var settingsDraft: SettingsDraft?
     private(set) var importReport: ImportReport?
     private(set) var backupStatus: BackupStatus?
     var errorMessage: String?
@@ -104,6 +108,7 @@ final class AppModel {
         series = try ledger.buildSeries()
         accounts = try ledger.listAccounts()
         goals = try ledger.annualGoals()
+        plan = try ledger.savingsPlan()
         backupStatus = try ledger.backupStatus()
         revision += 1
     }
@@ -162,6 +167,7 @@ final class AppModel {
             let r = try Backup.restore(from: file, replacing: current, backupsDir: LedgerLocation.backupsDir)
             ledger = r.ledger
             importReport = nil
+            settingsDraft = nil // the restored ledger has its own settings
             try reload()
             if let last = series.last?.month { ledgerMonth = last }
             portal.stop()

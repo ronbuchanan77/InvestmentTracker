@@ -2,14 +2,17 @@ import Charts
 import LedgerCore
 import SwiftUI
 
-/// The Projection tab: the last three years of actual balances, then two five-year projections side by side.
+/// The Projection tab: the last three years of actual balances, then two projections side by side. The savings
+/// plan and how far ahead to look are set on the Settings page.
 struct ProjectionChartView: View {
+    @Environment(AppModel.self) private var model
     let series: [SeriesPoint]
     var goals: [AnnualGoal] = []
+    var plan: SavingsPlan = .standard
     @State private var hovered: Date?
 
     private enum Line: String, CaseIterable {
-        case actual = "Actual", trend = "Past 3-year trend", plan = "$50k a year + 5%", goal = "Goal line"
+        case actual = "Actual", trend = "Past 3-year trend", plan = "Savings plan", goal = "Goal line"
         var color: Color {
             switch self {
             case .actual: Theme.accent; case .trend: Theme.palette[1]; case .plan: Theme.palette[2]; case .goal: Theme.goal
@@ -18,7 +21,7 @@ struct ProjectionChartView: View {
     }
 
     var body: some View {
-        if let p = buildProjection(series) {
+        if let p = buildProjection(series, plan: plan) {
             content(p, history: Array(series.suffix(ProjectionSettings.lookbackMonths)))
         } else {
             Text("Record at least two months to see a projection.").foregroundStyle(.secondary)
@@ -32,7 +35,7 @@ struct ProjectionChartView: View {
         let gap = abs(p.finalTrend - p.finalPlan)
 
         HStack(alignment: .firstTextBaseline) {
-            Text("Where you could be in \(ProjectionSettings.years) years").font(.title3.weight(.semibold))
+            Text("Where you could be in \(plan.horizonYears) \(plan.horizonYears == 1 ? "year" : "years")").font(.title3.weight(.semibold))
             Spacer()
             Text("Ahead by \(endLabel): \(Text(trendLeads ? Line.trend.rawValue : Line.plan.rawValue).foregroundStyle(trendLeads ? Line.trend.color : Line.plan.color).bold()), by \(Fmt.money(gap, decimals: false))")
                 .foregroundStyle(.secondary)
@@ -42,15 +45,18 @@ struct ProjectionChartView: View {
         HStack(spacing: 12) {
             summary(.trend, p.finalTrend,
                     "Grows \(Fmt.signedPct(p.trendAnnualRate, digits: 1)) a year, the steady rate that best fits your last \(p.basisMonths) months.")
-            summary(.plan, p.finalPlan,
-                    "Adds \(Fmt.money(ProjectionSettings.yearlyDepositCents, decimals: false)) a year in monthly parts and earns 5% a year.")
+            summary(.plan, p.finalPlan, plan.summary(from: p.months[0], to: p.months.last!))
         }
 
         let goalLine = history.isEmpty ? [] : goalPath(goalPath(goals, series: series), from: history[0].month, to: p.months.last!)
         chart(p, history: history, goalLine: goalLine)
         if !goalLine.isEmpty { GoalLegend() }
 
-        Text(caption(p)).font(.caption).foregroundStyle(.secondary)
+        HStack(alignment: .firstTextBaseline) {
+            Text(caption(p)).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button("Edit Plan") { model.section = .settings }.buttonStyle(.link).font(.caption)
+        }
     }
 
     private func summary(_ line: Line, _ cents: Int64, _ detail: String) -> some View {
@@ -156,7 +162,7 @@ struct ProjectionChartView: View {
         }
         .frame(height: 290)
         .padding(.top, 12)
-        .accessibilityLabel("Five-year net worth projection")
+        .accessibilityLabel("Net worth projection")
     }
 
     private func goalRow(_ line: [GoalPoint], _ month: String) -> [(Line, Int64)] {

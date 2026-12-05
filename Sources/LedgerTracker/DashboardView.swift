@@ -100,7 +100,7 @@ struct DashboardView: View {
                 case .change:
                     ChangeChartView(series: model.series, months: range.rawValue)
                 case .projection:
-                    ProjectionChartView(series: model.series, goals: model.goals)
+                    ProjectionChartView(series: model.series, goals: model.goals, plan: model.plan)
                 }
             }
 

@@ -57,7 +57,7 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 - Enter balances: month picker, fill blanks from last month, save (one transaction, audited).
 - Ledger: inline adjust with confirmation (keeps original value), delete a balance.
 - Accounts: alias, owner, tax bucket, active, sort order, add account.
-- Settings page (sidebar, ⌘,): annual goals (add/edit/delete; drawn as a gold dash-dot line on 1Y+ Net worth and Projection charts), checksum tolerance, holder names.
+- Settings page (sidebar, ⌘,): annual goals (add/edit/delete; drawn as a gold dash-dot line on 1Y+ Net worth and Projection charts), savings plan for the Projection tab (growth rate, standard yearly savings, per-year amounts and lump sums, years to look ahead; stored as JSON under `savings_plan`), checksum tolerance, holder names. One draft for the whole page with a single Save Changes / Revert bar (⌘S); unsaved edits survive switching pages and mark Settings in the sidebar.
 
 ### 4. Backup & restore
 - **✅ Built 2026-12-04.** File names use the local date (the web app uses UTC). Also lists the pre-restore safety copies, and adds File ▸ Back Up… (⌘B). A web app backup restores cleanly (tested).

@@ -1,4 +1,4 @@
-// Five-year net-worth projections for the dashboard's Projection tab.
+// Net-worth projections for the dashboard's Projection tab.
 import Foundation
 
 /// Two projections that start from the latest month-end balance and run forward month by month.
@@ -7,7 +7,7 @@ public struct Projection: Sendable, Equatable {
     public let months: [String]
     /// The past growth trend carried forward.
     public let trendCents: [Int64]
-    /// A fixed yearly deposit plus a fixed yearly return.
+    /// The savings plan: its deposits plus its yearly return.
     public let planCents: [Int64]
     /// The trend's growth rate, as a yearly rate (0.08 = 8% a year).
     public let trendAnnualRate: Double
@@ -21,10 +21,7 @@ public struct Projection: Sendable, Equatable {
 }
 
 public enum ProjectionSettings {
-    public static let years = 5
     public static let lookbackMonths = 36
-    public static let yearlyDepositCents: Int64 = 5_000_000 // $50,000
-    public static let yearlyReturn = 0.05
 }
 
 /// Builds both projections from the month-end series.
@@ -34,13 +31,13 @@ public enum ProjectionSettings {
 /// comparing two endpoints keeps one unusual month from skewing the result. Incomplete months are left out of the
 /// fit (they understate the total) unless that would leave fewer than two months.
 ///
-/// Plan: the yearly deposit is added in equal monthly parts and the yearly return is compounded monthly,
-/// so after 12 months the balance has grown by exactly `yearlyReturn` plus the deposits and their growth.
+/// Plan: each month adds that month's deposit from the savings plan (a twelfth of the year's savings, plus any lump
+/// sum due that month), and the yearly return is compounded monthly, so after 12 months the balance has grown by
+/// exactly `yearlyReturn` plus the deposits and their growth. The projection runs `plan.horizonYears` ahead.
 public func buildProjection(_ series: [SeriesPoint],
-                            years: Int = ProjectionSettings.years,
-                            lookback: Int = ProjectionSettings.lookbackMonths,
-                            yearlyDepositCents: Int64 = ProjectionSettings.yearlyDepositCents,
-                            yearlyReturn: Double = ProjectionSettings.yearlyReturn) -> Projection? {
+                            plan: SavingsPlan = .standard,
+                            lookback: Int = ProjectionSettings.lookbackMonths) -> Projection? {
+    let years = plan.horizonYears
     guard let latest = series.last, latest.totalCents > 0 else { return nil }
     let window = Array(series.suffix(lookback))
     let complete = window.filter { !$0.incomplete && $0.totalCents > 0 }
@@ -58,26 +55,26 @@ public func buildProjection(_ series: [SeriesPoint],
 
     let steps = years * 12
     let start = Double(latest.totalCents)
-    let r = pow(1 + yearlyReturn, 1.0 / 12) - 1
-    let deposit = Double(yearlyDepositCents) / 12
+    let r = pow(1 + plan.yearlyReturn, 1.0 / 12) - 1
 
-    var months: [String] = [], trend: [Int64] = [], plan: [Int64] = []
+    var months: [String] = [], trend: [Int64] = [], planned: [Int64] = []
     var p = start
     for k in 0...steps {
-        if k > 0 { p = p * (1 + r) + deposit }
-        months.append(Fmt.addMonths(latest.month, k))
+        let month = Fmt.addMonths(latest.month, k)
+        if k > 0 { p = p * (1 + r) + plan.deposit(in: month) }
+        months.append(month)
         trend.append(Int64((start * exp(slope * Double(k))).rounded()))
-        plan.append(Int64(p.rounded()))
+        planned.append(Int64(p.rounded()))
     }
 
     var crossover: String?
     // Both lines start at the same balance, so compare from the first projected month on.
-    for k in stride(from: 2, through: steps, by: 1) where (trend[k] > plan[k]) != (trend[k - 1] > plan[k - 1]) {
+    for k in stride(from: 2, through: steps, by: 1) where (trend[k] > planned[k]) != (trend[k - 1] > planned[k - 1]) {
         crossover = months[k]; break
     }
 
     let first = monthIndex(window[0].month)
-    return Projection(months: months, trendCents: trend, planCents: plan,
+    return Projection(months: months, trendCents: trend, planCents: planned,
                       trendAnnualRate: exp(slope * 12) - 1,
                       basisMonths: monthIndex(latest.month) - first + 1,
                       crossover: crossover)

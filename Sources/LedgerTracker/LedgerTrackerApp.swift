@@ -55,6 +55,7 @@ struct ContentView: View {
         NavigationSplitView {
             List(SidebarItem.allCases, selection: $model.section) { s in
                 Label(s.rawValue, systemImage: s.symbol).tag(s)
+                    .badge(s == .settings && model.settingsDirty ? Text("Unsaved").foregroundStyle(Theme.warn) : nil)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
         } detail: {
