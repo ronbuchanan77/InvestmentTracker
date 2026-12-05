@@ -130,19 +130,17 @@ struct CaptureCard: View {
         let portal = model.portal, e = model.enter
         let active = portal.profile == p
         let res = e.results[p.id]
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(p.label).font(.callout.weight(.semibold))
+        return HStack(spacing: 10) {
+            Text(p.label).font(.callout.weight(.semibold)).fixedSize()
             status(p, active: active, res: res).font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                if active {
-                    Button(e.busy == "capture:\(p.id)" ? "Reading…" : "Capture Now") { Task { await e.captureNow(p) } }
-                        .disabled(!e.busy.isEmpty)
-                        .help("Read the balances from the page now, instead of waiting for automatic capture")
-                    Button("Close") { portal.stop() }
-                } else {
-                    Button(res == nil ? "Open Portal" : "Open Again") { e.failure = nil; portal.open(p) }
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if active {
+                Button(e.busy == "capture:\(p.id)" ? "Reading…" : "Capture Now") { Task { await e.captureNow(p) } }
+                    .disabled(!e.busy.isEmpty)
+                    .help("Read the balances from the page now, instead of waiting for automatic capture")
+                Button("Close") { portal.stop() }
+            } else {
+                Button(res == nil ? "Open Portal" : "Open Again") { e.failure = nil; portal.open(p) }
             }
         }
         .padding(10)
