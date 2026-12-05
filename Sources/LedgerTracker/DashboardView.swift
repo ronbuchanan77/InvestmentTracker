@@ -94,6 +94,7 @@ struct DashboardView: View {
                                   hovered: $hovered, pinned: $pinned)
                         .frame(height: 360)
                     if dim != .total { legend(keys) }
+                    if !goalLine.isEmpty { GoalLegend() }
                 case .change:
                     ChangeChartView(series: model.series, months: range.rawValue)
                 case .projection:
