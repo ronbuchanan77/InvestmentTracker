@@ -1,0 +1,144 @@
+import AppKit
+import InvestmentTrackerCore
+import SwiftUI
+
+// One guard for every page with a Save button. Leaving such a page with unsaved edits (another page, another month on
+// Enter balances, closing the window, quitting) first asks Save / Discard Changes / Cancel. Views only change pages
+// through `AppModel.section`, which goes through here; pure view state (dashboard tabs, filters, the ledger month)
+// never asks. To add a page: say how to tell, save and discard its edits in the three switches below.
+
+extension AppModel {
+    /// True when `page` has edits that Save would write.
+    func hasUnsavedEdits(_ page: SidebarItem) -> Bool {
+        switch page {
+        case .enter: enter.hasUnsavedChanges
+        case .settings: settingsDirty
+        case .dashboard, .ledger, .accounts, .backup: false
+        }
+    }
+
+    var pagesWithUnsavedEdits: [SidebarItem] { SidebarItem.allCases.filter(hasUnsavedEdits) }
+
+    /// Why `page` can't be saved as it stands, or nil if Save can be tried.
+    private func saveBlocker(_ page: SidebarItem) -> String? {
+        switch page {
+        case .enter: enter.saveBlocker
+        case .settings: settingsDraft?.problems.first
+        default: nil
+        }
+    }
+
+    /// Saves `page`. Returns false if that failed; the problem is then shown on the page or in the error alert.
+    private func saveEdits(_ page: SidebarItem) -> Bool {
+        switch page {
+        case .enter: return enter.save()
+        case .settings:
+            if let error = saveSettings() { errorMessage = error; return false }
+            return true
+        default: return true
+        }
+    }
+
+    private func discardEdits(_ page: SidebarItem) {
+        switch page {
+        case .enter: enter.load(enter.month)
+        case .settings: settingsDraft = nil
+        default: break
+        }
+    }
+
+    /// Before leaving `pages`, asks about each one with unsaved edits in turn. Calls `done(true)` once every one is
+    /// saved or discarded, or `done(false)` if the user cancelled or a save failed (the failed page is then shown).
+    func confirmLeaving(_ pages: [SidebarItem], done: @escaping (Bool) -> Void) {
+        guard let i = pages.firstIndex(where: hasUnsavedEdits) else { done(true); return }
+        guard !confirmingLeave else { done(false); return }
+        let page = pages[i], rest = Array(pages[(i + 1)...])
+        let blocker = saveBlocker(page)
+
+        let alert = NSAlert()
+        alert.messageText = page == .enter
+            ? "Save the balances you entered for \(Fmt.monthLabel(enter.month))?"
+            : "Save your changes to \(page.rawValue)?"
+        alert.informativeText = blocker.map { "\($0) Discard the changes, or cancel to keep editing." }
+            ?? "Your changes will be lost if you don't save them."
+        if blocker == nil { alert.addButton(withTitle: "Save") }
+        alert.addButton(withTitle: "Discard Changes")
+        alert.addButton(withTitle: "Cancel")
+        if blocker != nil { alert.buttons[0].hasDestructiveAction = true }
+
+        let respond = { [self] (r: NSApplication.ModalResponse) in
+            confirmingLeave = false
+            let choice = r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (blocker == nil ? 0 : 1)
+            switch choice {
+            case 0: // Save
+                guard saveEdits(page) else { shownSection = page; done(false); return }
+            case 1: // Discard Changes
+                discardEdits(page)
+            default: // Cancel
+                done(false); return
+            }
+            confirmLeaving(rest, done: done)
+        }
+        confirmingLeave = true
+        if let w = window, w.isVisible, w.attachedSheet == nil {
+            alert.beginSheetModal(for: w, completionHandler: respond)
+        } else {
+            respond(alert.runModal())
+        }
+    }
+}
+
+/// Asks before the main window closes with unsaved edits. SwiftUI owns the window's delegate, so this stands in
+/// front of it: it answers windowShouldClose and passes every other delegate message on.
+struct WindowCloseGuard: NSViewRepresentable {
+    let model: AppModel
+
+    func makeNSView(context: Context) -> GuardView { GuardView(model: model) }
+    func updateNSView(_ view: GuardView, context: Context) { view.install() }
+
+    final class GuardView: NSView {
+        let model: AppModel
+        private var proxy: Proxy?
+
+        init(model: AppModel) { self.model = model; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            install()
+        }
+
+        /// Puts the proxy in front of the window's delegate (again, if SwiftUI replaced it).
+        func install() {
+            guard let window else { return }
+            model.window = window
+            if let proxy, window.delegate === proxy { return }
+            let p = Proxy(model: model, inner: window.delegate)
+            proxy = p
+            window.delegate = p
+        }
+    }
+
+    final class Proxy: NSObject, NSWindowDelegate {
+        let model: AppModel
+        weak var inner: NSWindowDelegate?
+
+        init(model: AppModel, inner: NSWindowDelegate?) { self.model = model; self.inner = inner }
+
+        override func responds(to selector: Selector!) -> Bool {
+            super.responds(to: selector) || (inner?.responds(to: selector) ?? false)
+        }
+
+        override func forwardingTarget(for selector: Selector!) -> Any? {
+            inner?.responds(to: selector) == true ? inner : nil
+        }
+
+        @MainActor
+        func windowShouldClose(_ sender: NSWindow) -> Bool {
+            let pages = model.pagesWithUnsavedEdits
+            guard !pages.isEmpty else { return inner?.windowShouldClose?(sender) ?? true }
+            model.confirmLeaving(pages) { ok in if ok { sender.performClose(nil) } }
+            return false
+        }
+    }
+}

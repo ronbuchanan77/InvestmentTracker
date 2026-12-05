@@ -27,12 +27,17 @@ struct EnterView: View {
 
     private func header(_ e: EnterSession) -> some View {
         HStack(spacing: 10) {
-            Button { e.load(Fmt.addMonths(e.month, -1)) } label: { Image(systemName: "chevron.left") }.help("Previous month")
+            Button { switchMonth(e, Fmt.addMonths(e.month, -1)) } label: { Image(systemName: "chevron.left") }.help("Previous month")
             Text(Fmt.monthLabel(e.month)).font(.title2.weight(.semibold)).frame(minWidth: 110)
-            Button { e.load(Fmt.addMonths(e.month, 1)) } label: { Image(systemName: "chevron.right") }.help("Next month")
+            Button { switchMonth(e, Fmt.addMonths(e.month, 1)) } label: { Image(systemName: "chevron.right") }.help("Next month")
                 .disabled(e.month >= Fmt.currentMonth())
-            Button("Current") { e.load(Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
+            Button("Current") { switchMonth(e, Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
         }
+    }
+
+    /// Another month starts from a clean slate, so unsaved balances for this one are saved or discarded first.
+    private func switchMonth(_ e: EnterSession, _ m: String) {
+        model.confirmLeaving([.enter]) { ok in if ok { e.load(m) } }
     }
 
     private func failureBanner(_ f: EnterSession.Failure) -> some View {
