@@ -59,7 +59,7 @@ struct EnterView: View {
     private func table(_ e: EnterSession) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
             GridRow {
-                Text("Account"); Text("Owner")
+                Text("Institution"); Text("Account"); Text("Owner")
                 Text("Last month").gridColumnAlignment(.trailing)
                 Text("Balance").gridColumnAlignment(.trailing)
                 Text("")
@@ -68,10 +68,8 @@ struct EnterView: View {
             Divider()
             ForEach(e.rows) { r in
                 GridRow {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(r.account.displayName)
-                        Text(r.account.institution).font(.caption).foregroundStyle(.secondary)
-                    }
+                    InstitutionPill(r.account.institution)
+                    Text(r.account.displayName).lineLimit(1).fixedSize().frame(maxWidth: .infinity, alignment: .leading)
                     Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
                     Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit()
                     VStack(alignment: .trailing, spacing: 2) {
@@ -90,9 +88,9 @@ struct EnterView: View {
             }
             Divider()
             GridRow {
-                Text("Total").bold(); Color.clear.frame(height: 1); Color.clear.frame(height: 1)
+                Text("Total").bold(); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                 Text(Fmt.money(e.total)).bold().monospacedDigit()
-                Color.clear.frame(height: 1)
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
             }
         }
     }

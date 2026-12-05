@@ -9,6 +9,8 @@ struct NetWorthChart: View {
     let dim: ChartDimension
     let keys: [String]
     let shown: [String]
+    /// The goal line for this window, already cut to it; empty when goals aren't shown.
+    var goalLine: [GoalPoint] = []
     @Binding var hovered: String?
     @Binding var pinned: String?
 
@@ -32,6 +34,12 @@ struct NetWorthChart: View {
                     }
                 }
             }
+            ForEach(Array(goalLine.enumerated()), id: \.offset) { _, g in
+                let date = MonthDate.date(g.month)
+                LineMark(x: .value("Month", date, unit: .month), y: .value("Balance", g.cents.dollars), series: .value("Series", "Goal"))
+                    .foregroundStyle(Theme.goal)
+                    .lineStyle(Theme.goalStroke)
+            }
             if let pinned, points.contains(where: { $0.month == pinned }) {
                 RuleMark(x: .value("Month", MonthDate.date(pinned), unit: .month))
                     .foregroundStyle(Theme.accent.opacity(0.6))
@@ -42,7 +50,7 @@ struct NetWorthChart: View {
                     .foregroundStyle(Color.secondary.opacity(0.35))
                     .annotation(position: .top, spacing: 4,
                                 overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                        ChartTooltip(point: p, dim: dim).allowsHitTesting(false)
+                        ChartTooltip(point: p, dim: dim, goalCents: goalValue(goalLine, at: p.month)).allowsHitTesting(false)
                     }
             }
         }
@@ -91,6 +99,7 @@ struct NetWorthChart: View {
 struct ChartTooltip: View {
     let point: SeriesPoint
     let dim: ChartDimension
+    var goalCents: Int64?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -98,6 +107,11 @@ struct ChartTooltip: View {
             row("Net worth", Text(Fmt.money(point.totalCents)).bold())
             row("Change vs last month",
                 Text("\(Fmt.signedMoney(point.momCents)) (\(Fmt.signedPct(point.momPct)))").foregroundStyle(Theme.change(point.momCents)))
+            if let g = goalCents {
+                row("Goal line", Text(Fmt.money(g, decimals: false)).foregroundStyle(Theme.goal))
+                let d = point.totalCents - g
+                row(d >= 0 ? "Ahead of goal line" : "Behind goal line", Text(Fmt.money(abs(d), decimals: false)).foregroundStyle(Theme.change(d)))
+            }
             if point.incomplete {
                 Badge("Incomplete: \(point.missing.count) account\(point.missing.count > 1 ? "s" : "") missing", warn: true)
             }

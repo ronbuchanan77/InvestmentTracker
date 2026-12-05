@@ -6,7 +6,7 @@ import Observation
 
 enum SidebarItem: String, CaseIterable, Identifiable {
     case dashboard = "Dashboard", enter = "Enter balances", ledger = "Ledger", accounts = "Accounts",
-         backup = "Backup & restore"
+         backup = "Backup & restore", settings = "Settings"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -15,6 +15,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .ledger: "list.bullet.rectangle"
         case .accounts: "building.columns"
         case .backup: "externaldrive"
+        case .settings: "gearshape"
         }
     }
 }
@@ -25,6 +26,8 @@ final class AppModel {
     private(set) var ledger: LedgerService?
     private(set) var series: [SeriesPoint] = []
     private(set) var accounts: [Account] = []
+    /// Annual goals for the total balance, oldest year first.
+    private(set) var goals: [AnnualGoal] = []
     private(set) var importReport: ImportReport?
     private(set) var backupStatus: BackupStatus?
     var errorMessage: String?
@@ -100,6 +103,7 @@ final class AppModel {
         guard let ledger else { return }
         series = try ledger.buildSeries()
         accounts = try ledger.listAccounts()
+        goals = try ledger.annualGoals()
         backupStatus = try ledger.backupStatus()
         revision += 1
     }

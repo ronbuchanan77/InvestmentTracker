@@ -22,6 +22,9 @@ struct LedgerTrackerApp: App {
                 Button("Restore from Backup…") { model.section = .backup }
                 Button("Copy Again from Web App…") { model.recopyFromWebApp() }
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { model.section = .settings }.keyboardShortcut(",", modifiers: .command)
+            }
             CommandGroup(replacing: .textEditing) {
                 Button("Find Account") { model.findAccountCommand() }.keyboardShortcut("f", modifiers: .command)
             }
@@ -31,10 +34,6 @@ struct LedgerTrackerApp: App {
                 }
                 Divider()
             }
-        }
-
-        Settings {
-            SettingsView().environment(model)
         }
     }
 }
@@ -77,6 +76,7 @@ struct ContentView: View {
             case .enter: EnterView()
             case .accounts: AccountsView()
             case .backup: BackupView()
+            case .settings: SettingsView()
             }
     }
 }

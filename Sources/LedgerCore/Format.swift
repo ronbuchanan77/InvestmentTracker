@@ -27,9 +27,9 @@ public enum Fmt {
     }
 
     /// "+$1,234.56" / "−$1,234.56" (true minus sign) / "$0.00".
-    public static func signedMoney(_ cents: Int64?) -> String {
+    public static func signedMoney(_ cents: Int64?, decimals: Bool = true) -> String {
         guard let cents else { return "—" }
-        return (cents > 0 ? "+" : cents < 0 ? "−" : "") + money(Int64(cents.magnitude))
+        return (cents > 0 ? "+" : cents < 0 ? "−" : "") + money(Int64(cents.magnitude), decimals: decimals)
     }
 
     /// "+0.29%" with 2 decimals (web: signedPct).

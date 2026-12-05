@@ -1,8 +1,17 @@
 import LedgerCore
 import SwiftUI
 
+/// The dashboard's chart tabs. Add a case here to add a tab.
+enum DashboardTab: String, CaseIterable, Identifiable {
+    case netWorth = "Net worth"
+    case change = "Change"
+    case projection = "Projection"
+    var id: String { rawValue }
+}
+
 struct DashboardView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage("dashboardTab") private var tab: DashboardTab = .netWorth
     @State private var dim: ChartDimension = .total
     @State private var range: ChartRange = .oneYear
     @State private var isolated: String?
@@ -29,6 +38,9 @@ struct DashboardView: View {
         let visible = range.slice(model.series)
         let keys = dim.keys(in: visible)
         let shown = isolated.map { keys.contains($0) ? [$0] : keys } ?? keys
+        let goalLine = netWorthGoalLine(visible)
+        let thisYear = model.goals.first { $0.month.prefix(4) == latest.month.prefix(4) }
+            .flatMap { g in goalResults([g], series: model.series).first }
 
         VStack(alignment: .leading, spacing: 16) {
             if let r = model.importReport, !importNoticeDismissed {
@@ -54,32 +66,73 @@ struct DashboardView: View {
                     if latest.incomplete { Badge("Incomplete month", warn: true) }
                 }
                 Text("Assets only, in CAD. Each point is a month-end snapshot.").font(.callout).foregroundStyle(.secondary)
+                if let r = thisYear { goalSummary(r) }
             }
 
             Card {
                 HStack {
-                    Picker("Break down by", selection: $dim) {
-                        ForEach(ChartDimension.allCases) { Text($0.rawValue).tag($0) }
+                    Picker("Chart", selection: $tab) {
+                        ForEach(DashboardTab.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    .onChange(of: dim) { isolated = nil; hovered = nil }
                     Spacer()
                     Picker("Time range", selection: $range) {
                         ForEach(ChartRange.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    .opacity(tab == .projection ? 0 : 1) // the projection always uses the last 3 years
+                    .disabled(tab == .projection)
                 }
-                NetWorthChart(points: visible, dim: dim, keys: keys, shown: shown, hovered: $hovered, pinned: $pinned)
-                    .frame(height: 360)
-                if dim != .total { legend(keys) }
+                Divider()
+
+                switch tab {
+                case .netWorth:
+                    Picker("Break down by", selection: $dim) {
+                        ForEach(ChartDimension.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented).fixedSize()
+                    .onChange(of: dim) { isolated = nil; hovered = nil }
+                    NetWorthChart(points: visible, dim: dim, keys: keys, shown: shown, goalLine: goalLine,
+                                  hovered: $hovered, pinned: $pinned)
+                        .frame(height: 360)
+                    if dim != .total { legend(keys) }
+                    if !goalLine.isEmpty { GoalLegend() }
+                case .change:
+                    ChangeChartView(series: model.series, months: range.rawValue)
+                case .projection:
+                    ProjectionChartView(series: model.series, goals: model.goals)
+                }
             }
 
-            Card { ChangeChartView(series: model.series, months: range.rawValue) }
-
-            if let pinned, let detail = model.series.first(where: { $0.month == pinned }) {
+            if tab == .netWorth, let pinned, let detail = model.series.first(where: { $0.month == pinned }) {
                 Card { BreakdownView(point: detail, onClose: { self.pinned = nil }, onOpen: { model.showInLedger(pinned) }) }
             }
         }
+    }
+
+    /// The goal line for the Net worth chart: total only, 1Y and longer. When the latest year has a goal, the line
+    /// runs on to that December so you can see where this year is headed.
+    private func netWorthGoalLine(_ visible: [SeriesPoint]) -> [GoalPoint] {
+        guard dim == .total, range == .all || range.rawValue >= 12, !model.goals.isEmpty,
+              let first = visible.first?.month, let last = visible.last?.month else { return [] }
+        let end = model.goals.contains { $0.month.prefix(4) == last.prefix(4) } ? "\(last.prefix(4))-12" : last
+        return goalPath(goalPath(model.goals, series: model.series), from: first, to: end)
+    }
+
+    private func goalSummary(_ r: GoalResult) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "flag.fill").foregroundStyle(Theme.goal)
+            Text("\(String(r.goal.year)) goal \(Fmt.money(r.goal.cents, decimals: false))")
+            if let d = r.differenceCents {
+                let label = switch r.status {
+                case .met: "met by"; case .missed: "missed by"
+                case .ahead: "ahead of the goal line by"; default: "behind the goal line by"
+                }
+                Text("· \(label) \(Fmt.money(abs(d), decimals: false))").foregroundStyle(Theme.change(d))
+            }
+            Button("Edit Goals") { model.section = .settings }.buttonStyle(.link)
+        }
+        .font(.callout).monospacedDigit()
     }
 
     private func legend(_ keys: [String]) -> some View {
@@ -129,7 +182,7 @@ struct BreakdownView: View {
                 GridRow {
                     HStack(spacing: 6) { Text(a.name); if a.adjusted { Badge("Adjusted", warn: true) } }
                     Text(a.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(a.owner))
-                    Text(a.institution)
+                    InstitutionPill(a.institution)
                     Text(a.bucket)
                     Text(Fmt.money(a.cents)).monospacedDigit()
                 }

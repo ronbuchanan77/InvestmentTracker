@@ -19,6 +19,10 @@ enum Theme {
     static let good = Color(light: 0x1A7A43, dark: 0x5FD08D)
     static let bad = Color(light: 0xB42318, dark: 0xFF8A80)
     static let warn = Color(light: 0x9A6200, dark: 0xF0B84A)
+    /// Annual goals: a thick gold dash-dot line, so it can't be mistaken for a balance line (solid) or a
+    /// projection (thin dashes).
+    static let goal = Color(light: 0xA88400, dark: 0xFFD23F)
+    static let goalStroke = StrokeStyle(lineWidth: 3, lineCap: .round, dash: [10, 5, 2, 5])
     static let palette: [Color] = [
         Color(light: 0x0B6E8A, dark: 0x3FB0CF), Color(light: 0xC26A14, dark: 0xF0A050), Color(light: 0x6A4FB3, dark: 0xA58BF0),
         Color(light: 0x2F8F5B, dark: 0x5FD08D), Color(light: 0xB23A48, dark: 0xFF8A95), Color(light: 0x7A7F87, dark: 0xAAB0B8),
@@ -30,6 +34,17 @@ enum Theme {
         case "Mel": Color(light: 0xB8326A, dark: 0xFF7FB0)
         case "Joint": Color(light: 0x5E8C1F, dark: 0x9CCB4A)
         default: .secondary
+        }
+    }
+
+    /// Brand-ish colour per institution, toned for legibility in light and dark mode.
+    static func institution(_ i: String) -> Color {
+        switch i {
+        case "Sun Life": Color(light: 0x9A6B00, dark: 0xFFC72C) // Sun Life yellow
+        case "Manulife": Color(light: 0x00824A, dark: 0x3DD68C) // Manulife green
+        case "Aligned": Color(light: 0x0E6E78, dark: 0x4CC3CC)  // Aligned teal
+        case "Cash Pool": Color(light: 0x5F6670, dark: 0xAAB0B8)
+        default: palette[i.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % palette.count]
         }
     }
 
@@ -56,6 +71,37 @@ struct Badge: View {
             .foregroundStyle(warn ? Theme.warn : .secondary)
             .background(Capsule().fill(warn ? Theme.warn.opacity(0.14) : .clear))
             .overlay(Capsule().strokeBorder(warn ? Theme.warn : Color.secondary.opacity(0.4)))
+    }
+}
+
+/// Institution name in a capsule tinted with that institution's colour.
+struct InstitutionPill: View {
+    let name: String
+    init(_ name: String) { self.name = name }
+    var body: some View {
+        let c = Theme.institution(name)
+        Text(name)
+            .font(.caption.weight(.semibold))
+            .lineLimit(1).fixedSize()
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .foregroundStyle(c)
+            .background(Capsule().fill(c.opacity(0.16)))
+            .overlay(Capsule().strokeBorder(c.opacity(0.45)))
+    }
+}
+
+/// Legend entry for the goal line, matching how it's drawn on the charts.
+struct GoalLegend: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Canvas { ctx, size in
+                var p = Path(); p.move(to: CGPoint(x: 1, y: size.height / 2)); p.addLine(to: CGPoint(x: size.width - 1, y: size.height / 2))
+                ctx.stroke(p, with: .color(Theme.goal), style: Theme.goalStroke)
+            }
+            .frame(width: 34, height: 8)
+            Text("Goal line")
+        }
+        .font(.caption).foregroundStyle(.secondary)
     }
 }
 
