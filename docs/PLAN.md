@@ -66,6 +66,10 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 - 30-day reminder banner.
 
 ### 5. Portal capture
+- **🟡 Built 2026-12-04. A real Sun Life capture works (2026-12-04); Aligned · Ron and Aligned · Mel still to try.** Capture lives at the top of Enter balances (as in the web app v0.2):
+  captured balances fill the table, and one Save records typed and captured values together. Checked on test data: the
+  page renders, Sun Life and Aligned windows open, the access ID is filled with the password left empty, and Capture Now
+  on a sign-in page times out cleanly with a saved page copy and the diagnostics button. Parser tests pass (45 in all).
 - Capture view with the three profiles (Sun Life, Aligned · Ron, Aligned · Mel) and the month picker.
 - "Open portal" opens a browser window inside the app on the sign-in page. Access ID pre-filled into an empty
   username box only; never the password, never submits.

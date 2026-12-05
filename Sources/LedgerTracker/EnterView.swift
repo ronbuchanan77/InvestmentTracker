@@ -1,59 +1,72 @@
+import AppKit
 import LedgerCore
 import SwiftUI
 
-/// Enter every active account's balance for a month, then save them together.
-/// Each month starts from a clean slate: $0.00 in red until typed or filled, even if it was saved before.
+/// One page for the month: three portal captures at the top, every account's balance below.
+/// A capture only fills the table; nothing is saved until Save, which records typed and captured balances together.
 struct EnterView: View {
     @Environment(AppModel.self) private var model
-    @State private var month = Fmt.currentMonth()
-    @State private var data: MonthData?
-    @State private var vals: [String: String] = [:]
-    @State private var entered: Set<String> = []
-    @State private var errors: [String: String] = [:]
-
-    private var rows: [MonthRow] { data?.rows.filter { $0.account.active } ?? [] }
-    private var unset: [MonthRow] { rows.filter { !entered.contains($0.id) } }
-    private var total: Int64 { rows.reduce(0) { $0 + (Fmt.parseCents(vals[$1.id] ?? "") ?? 0) } }
 
     var body: some View {
+        let e = model.enter
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                header
-                Card { table }
-                footer
+                header(e)
+                CaptureCard()
+                if let f = e.failure { failureBanner(f) }
+                NewAccountsCard()
+                Card { table(e) }
+                footer(e)
             }
             .padding(20)
         }
         .navigationTitle("Enter balances")
-        .task(id: month) { load() }
+        .onAppear { e.loadIfNeeded() }
+        .onChange(of: model.revision) { if e.data == nil { e.loadIfNeeded() } }
     }
 
-    private var header: some View {
+    private func header(_ e: EnterSession) -> some View {
         HStack(spacing: 10) {
-            Button { month = Fmt.addMonths(month, -1) } label: { Image(systemName: "chevron.left") }
-                .help("Previous month")
-            Text(Fmt.monthLabel(month)).font(.title2.weight(.semibold)).frame(minWidth: 110)
-            Button { month = Fmt.addMonths(month, 1) } label: { Image(systemName: "chevron.right") }
-                .help("Next month")
-            Button("This month") { month = Fmt.currentMonth() }.disabled(month == Fmt.currentMonth())
-            Text(data?.exists == true ? "Saved before · saving again replaces it" : "Not saved yet")
+            Button { e.load(Fmt.addMonths(e.month, -1)) } label: { Image(systemName: "chevron.left") }.help("Previous month")
+            Text(Fmt.monthLabel(e.month)).font(.title2.weight(.semibold)).frame(minWidth: 110)
+            Button { e.load(Fmt.addMonths(e.month, 1)) } label: { Image(systemName: "chevron.right") }.help("Next month")
+            Button("This month") { e.load(Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
+            Text(e.data?.exists == true ? "Saved before · saving again replaces it" : "Not saved yet")
                 .font(.callout).foregroundStyle(.secondary)
             Spacer()
-            Button("Fill the rest from last month", action: fillFromLast)
-                .disabled(!unset.contains { $0.priorCents != nil })
+            Button("Fill the rest from last month") { e.fillFromLast() }
+                .disabled(!e.unset.contains { $0.priorCents != nil })
         }
     }
 
-    private var table: some View {
+    private func failureBanner(_ f: EnterSession.Failure) -> some View {
+        HStack(alignment: .top) {
+            Image(systemName: "exclamationmark.octagon.fill").foregroundStyle(Theme.bad)
+            Text(f.text)
+            Spacer()
+            if let file = f.debugFile {
+                Button("Show Page Copy") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                    .help("A copy of the page was saved on this Mac for diagnosing the problem.")
+            }
+            Button("Save Diagnostics…") { model.saveDiagnostics() }
+                .help("A text file with every digit replaced by 0 and names redacted, safe to send for a parser fix.")
+            Button { model.enter.failure = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+        }
+        .font(.callout).padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bad.opacity(0.12)))
+    }
+
+    private func table(_ e: EnterSession) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
             GridRow {
                 Text("Account"); Text("Owner")
                 Text("Last month").gridColumnAlignment(.trailing)
                 Text("Balance").gridColumnAlignment(.trailing)
+                Text("")
             }
             .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
             Divider()
-            ForEach(rows) { r in
+            ForEach(e.rows) { r in
                 GridRow {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(r.account.displayName)
@@ -62,63 +75,160 @@ struct EnterView: View {
                     Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
                     Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit()
                     VStack(alignment: .trailing, spacing: 2) {
-                        MoneyField(text: binding(r.id), unset: !entered.contains(r.id), invalid: errors[r.id] != nil,
+                        MoneyField(text: Binding(get: { e.vals[r.id] ?? "" }, set: { e.setValue(r.id, $0) }),
+                                   unset: !e.entered.contains(r.id), invalid: e.errors[r.id] != nil,
                                    label: "Balance for \(r.account.displayName)")
-                        if let e = errors[r.id] { Text(e).font(.caption).foregroundStyle(Theme.bad) }
+                        if let err = e.errors[r.id] { Text(err).font(.caption).foregroundStyle(Theme.bad) }
+                    }
+                    HStack(spacing: 4) {
+                        if let c = e.captured[r.id] {
+                            Badge("captured").help("Read from the portal: \(Fmt.money(c.parsedCents))")
+                            if c.largeChange { Badge("Large change", warn: true).help("More than 20% different from the previous value") }
+                        }
                     }
                 }
             }
             Divider()
             GridRow {
                 Text("Total").bold(); Color.clear.frame(height: 1); Color.clear.frame(height: 1)
-                Text(Fmt.money(total)).bold().monospacedDigit()
+                Text(Fmt.money(e.total)).bold().monospacedDigit()
+                Color.clear.frame(height: 1)
             }
         }
     }
 
-    private var footer: some View {
+    private func footer(_ e: EnterSession) -> some View {
         HStack(spacing: 12) {
-            Button("Save \(Fmt.monthLabel(month))", action: save)
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut("s", modifiers: .command)
-                .disabled(!unset.isEmpty || rows.isEmpty)
-            if !unset.isEmpty {
-                Text("\(unset.count) account\(unset.count > 1 ? "s" : "") still need\(unset.count > 1 ? "" : "s") a balance. Type 0 for an empty account.")
+            Button("Save \(Fmt.monthLabel(e.month))") {
+                let m = e.month
+                if e.save() { model.showInLedger(m) }
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(!e.unset.isEmpty || e.rows.isEmpty || !e.busy.isEmpty)
+            if !e.unset.isEmpty {
+                Text("\(e.unset.count) account\(e.unset.count > 1 ? "s" : "") still need\(e.unset.count > 1 ? "" : "s") a balance. Type 0 for an empty account.")
                     .foregroundStyle(.secondary)
             }
         }
     }
+}
 
-    private func binding(_ id: String) -> Binding<String> {
-        Binding(get: { vals[id] ?? "" }, set: { vals[id] = $0; entered.insert(id); errors[id] = nil })
-    }
+/// The three portal sign-ins. Open one, sign in yourself, and the balances are read as soon as they show.
+struct CaptureCard: View {
+    @Environment(AppModel.self) private var model
 
-    private func load() {
-        data = model.month(month)
-        vals = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, Fmt.money(0)) })
-        entered = []
-        errors = [:]
-    }
-
-    private func fillFromLast() {
-        for r in unset { if let p = r.priorCents { vals[r.id] = Fmt.money(p); entered.insert(r.id) } }
-    }
-
-    private func save() {
-        var entries: [BalanceEntry] = [], errs: [String: String] = [:]
-        for r in rows where entered.contains(r.id) {
-            if let c = Fmt.parseCents(vals[r.id] ?? "") { entries.append(BalanceEntry(accountId: r.id, cents: c)) }
-            else { errs[r.id] = "Enter a number like 12,345.67 (no negatives)." }
+    var body: some View {
+        Card {
+            HStack {
+                Text("Capture from portals").font(.title3.weight(.semibold))
+                Spacer()
+                Text("Sign in yourself in the window that opens; the access ID is filled in for you.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(PortalProfile.all) { p in row(p) }
         }
-        errors = errs
-        guard errs.isEmpty, !entries.isEmpty else { return }
-        let m = month
-        if model.change({ try $0.saveMonth(m, manual: entries) }) { model.showInLedger(m) }
+    }
+
+    private func row(_ p: PortalProfile) -> some View {
+        let portal = model.portal, e = model.enter
+        let active = portal.profile == p
+        let res = e.results[p.id]
+        return HStack(spacing: 10) {
+            Text(p.label).fontWeight(.semibold).frame(width: 110, alignment: .leading)
+            status(p, active: active, res: res)
+            Spacer()
+            if active {
+                Button(e.busy == "capture:\(p.id)" ? "Reading…" : "Capture Now") { Task { await e.captureNow(p) } }
+                    .disabled(!e.busy.isEmpty)
+                    .help("Read the balances from the page now, instead of waiting for automatic capture")
+                Button("Close") { portal.stop() }
+            } else {
+                Button(res == nil ? "Open Portal" : "Open Again") { e.failure = nil; portal.open(p) }
+            }
+        }
+        .font(.callout)
+    }
+
+    @ViewBuilder
+    private func status(_ p: PortalProfile, active: Bool, res: Staging?) -> some View {
+        let portal = model.portal
+        if active {
+            HStack(spacing: 6) {
+                Circle().fill(portal.state == .signedIn ? Theme.good : Theme.warn).frame(width: 8, height: 8)
+                Text(portal.state == .signedIn ? "Signed in · waiting for balances to show" : "Sign in in the portal window")
+                if let d = portal.detected, d != p.institution { Badge("Looks like \(d.label)", warn: true) }
+            }
+        } else if let res {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
+                Text("\(res.rows.count) account\(res.rows.count == 1 ? "" : "s") captured")
+                if let c = res.checksum, c.ok == false {
+                    Badge("Sum off by \(Fmt.money(abs(c.diffCents ?? 0)))", warn: true)
+                        .help("The accounts don't add up to the page total. Check each balance.")
+                }
+                if !res.warnings.isEmpty {
+                    Badge("Check", warn: true).help(res.warnings.joined(separator: "\n"))
+                }
+                if res.skippedResp > 0 { Text("· RESP ignored").foregroundStyle(.secondary) }
+                if !res.missing.isEmpty {
+                    Text("· not on the page: \(res.missing.map(\.name).joined(separator: ", "))").foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        } else {
+            Text("Not captured").foregroundStyle(.secondary)
+        }
     }
 }
 
-/// A right-aligned money text field that tidies itself into "$1,234.56" when you leave it.
-/// Red while it still holds the placeholder $0.00 nobody has confirmed.
+/// Accounts a portal showed that the ledger doesn't know: register them, or say which existing account they are.
+struct NewAccountsCard: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let e = model.enter
+        let pending = PortalProfile.all.flatMap { p in
+            (e.results[p.id]?.rows ?? []).filter { !$0.registered && (e.mapTo[$0.key] ?? "").isEmpty }.map { (p, $0) }
+        }
+        if !pending.isEmpty {
+            Card {
+                Text("New accounts on the portal").font(.title3.weight(.semibold))
+                Text("Add each one to the ledger, or choose the existing account it really is.").font(.callout).foregroundStyle(.secondary)
+                ForEach(pending, id: \.1.key) { p, r in row(p, r) }
+            }
+        }
+    }
+
+    private func row(_ p: PortalProfile, _ r: StagingRow) -> some View {
+        let e = model.enter
+        let form = e.regForm(r)
+        let existing = model.accounts.filter { $0.institution == p.institution.label }
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(r.name)
+                Text("\(p.label) · \(Fmt.money(r.parsedCents))").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .frame(width: 190, alignment: .leading)
+            TextField("Name", text: Binding(get: { form.name }, set: { e.reg[r.key] = ($0, form.owner) }))
+                .textFieldStyle(.roundedBorder).frame(width: 180)
+            Picker("Owner", selection: Binding(get: { form.owner }, set: { e.reg[r.key] = (form.name, $0) })) {
+                Text("Choose…").tag("")
+                ForEach(OWNERS, id: \.self) { Text($0).tag($0) }
+            }
+            .frame(width: 140)
+            Button("Add Account") { e.register(p, r) }.disabled(form.owner.isEmpty)
+            Spacer()
+            Picker("Or it's", selection: Binding(get: { e.mapTo[r.key] ?? "" }, set: { e.map(p, r, to: $0) })) {
+                Text("—").tag("")
+                ForEach(existing) { a in Text(a.displayName).tag(a.id) }
+            }
+            .frame(width: 220)
+        }
+        .font(.callout)
+    }
+}
+
+/// A right-aligned money box. Red while unset or invalid; tidies to 12,345.67 when you leave it.
 struct MoneyField: View {
     @Binding var text: String
     var unset = false

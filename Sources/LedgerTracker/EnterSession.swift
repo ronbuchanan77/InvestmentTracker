@@ -1,0 +1,142 @@
+import Foundation
+import LedgerCore
+import Observation
+
+/// The Enter balances page's working state. Lives on AppModel so typing and captures survive switching pages,
+/// and so an automatic capture lands even if the page isn't showing. Nothing is saved until save().
+@MainActor @Observable
+final class EnterSession {
+    struct Captured: Equatable { let key: String; let parsedCents: Int64; let profile: String; let largeChange: Bool }
+    struct LastCapture { let payload: PagePayload; let parsed: ParseResult }
+    struct Failure { let text: String; var debugFile: URL? }
+
+    @ObservationIgnored weak var model: AppModel?
+
+    private(set) var month = Fmt.currentMonth()
+    private(set) var data: MonthData?
+    var vals: [String: String] = [:]
+    var entered: Set<String> = []
+    var errors: [String: String] = [:]
+    private(set) var captured: [String: Captured] = [:]   // accountId → what the portal showed
+    private(set) var results: [String: Staging] = [:]      // profile id → latest staging
+    private(set) var lastCaptures: [String: LastCapture] = [:]
+    private(set) var latest: LastCapture?                  // most recent capture of any profile (for diagnostics)
+    var failure: Failure?
+    var busy = ""
+    var mapTo: [String: String] = [:]                      // staging key → existing account chosen for it
+    var reg: [String: (name: String, owner: String)] = [:] // staging key → registration form
+
+    var rows: [MonthRow] { data?.rows.filter { $0.account.active } ?? [] }
+    var unset: [MonthRow] { rows.filter { !entered.contains($0.id) } }
+    var total: Int64 { rows.reduce(0) { $0 + (Fmt.parseCents(vals[$1.id] ?? "") ?? 0) } }
+
+    /// Switches month. Every month starts from a clean slate: $0.00 in red until captured, typed or filled.
+    func load(_ m: String) {
+        month = m
+        data = model?.month(m)
+        vals = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, Fmt.money(0)) })
+        entered = []; errors = [:]; captured = [:]; results = [:]; mapTo = [:]; reg = [:]
+    }
+
+    func loadIfNeeded() { if data == nil { load(month) } }
+
+    func setValue(_ id: String, _ v: String) { vals[id] = v; entered.insert(id); errors[id] = nil }
+
+    func fillFromLast() {
+        for r in unset { if let p = r.priorCents { vals[r.id] = Fmt.money(p); entered.insert(r.id) } }
+    }
+
+    // ----- captures -----
+
+    /// Stages a parsed capture against this month and puts its balances into the table.
+    func receive(_ profile: PortalProfile, _ payload: PagePayload, _ parsed: ParseResult) {
+        let c = LastCapture(payload: payload, parsed: parsed)
+        lastCaptures[profile.id] = c
+        latest = c
+        restage(profile)
+    }
+
+    func restage(_ profile: PortalProfile) {
+        guard let c = lastCaptures[profile.id],
+              let st = model?.attempt({ try $0.evaluate(month, c.parsed, owner: profile.owner) }) else { return }
+        apply(profile.id, st)
+    }
+
+    private func apply(_ profileId: String, _ st: Staging) {
+        let known = st.rows.filter { $0.accountId != nil }
+        for r in known { vals[r.accountId!] = Fmt.money(r.parsedCents); entered.insert(r.accountId!); errors[r.accountId!] = nil }
+        captured = captured.filter { $0.value.profile != profileId }
+        for r in known {
+            captured[r.accountId!] = Captured(key: r.key, parsedCents: r.parsedCents, profile: profileId, largeChange: r.flags.contains("large-change"))
+        }
+        results[profileId] = st
+    }
+
+    /// Manual "Capture now": reads the open portal page, parses it, and stages the result.
+    func captureNow(_ profile: PortalProfile) async {
+        guard let model else { return }
+        busy = "capture:\(profile.id)"; failure = nil
+        defer { busy = "" }
+        do {
+            let payload = try await model.portal.captureNow()
+            let parsed = model.parse(profile.institution, payload)
+            latest = LastCapture(payload: payload, parsed: parsed)
+            if parsed.rows.isEmpty {
+                let debug = await model.portal.saveDebugSnapshot()
+                failure = Failure(text: "Nothing that looks like \(profile.institution.label) balances was found on this page. Open the accounts page and try again, or enter the balances manually.", debugFile: debug)
+                return
+            }
+            receive(profile, payload, parsed)
+        } catch let e as CaptureFailure {
+            failure = Failure(text: e.message, debugFile: e.debugFile)
+        } catch {
+            failure = Failure(text: error.localizedDescription)
+        }
+    }
+
+    func regForm(_ r: StagingRow) -> (name: String, owner: String) {
+        reg[r.key] ?? (r.suggest?.name ?? r.name, r.suggest?.owner ?? "")
+    }
+
+    /// Registers an account the portal showed that the ledger didn't know, then re-stages that capture.
+    func register(_ profile: PortalProfile, _ r: StagingRow) {
+        guard let s = r.suggest, let model else { return }
+        let f = regForm(r)
+        guard !f.owner.isEmpty else { failure = Failure(text: "Choose an owner before adding the account."); return }
+        let a = NewAccount(institution: s.institution, name: f.name, accountNumber: s.accountNumber, owner: f.owner,
+                           accountType: s.accountType, taxBucket: s.taxBucket)
+        guard model.change({ try $0.createAccount(a) }) else { return }
+        data = model.month(month)
+        for row in rows where vals[row.id] == nil { vals[row.id] = Fmt.money(0) }
+        restage(profile)
+        failure = nil
+    }
+
+    /// Says an unrecognized captured account is really this existing one.
+    func map(_ profile: PortalProfile, _ r: StagingRow, to accountId: String) {
+        mapTo[r.key] = accountId
+        guard !accountId.isEmpty else { return }
+        setValue(accountId, Fmt.money(r.parsedCents))
+        captured[accountId] = Captured(key: r.key, parsedCents: r.parsedCents, profile: profile.id, largeChange: false)
+    }
+
+    // ----- save -----
+
+    /// Saves typed and captured balances together. Returns true on success.
+    func save() -> Bool {
+        guard let model else { return false }
+        var manual: [BalanceEntry] = [], caps: [CapturedEntry] = [], errs: [String: String] = [:]
+        for r in rows where entered.contains(r.id) {
+            guard let cents = Fmt.parseCents(vals[r.id] ?? "") else { errs[r.id] = "Enter a number like 12,345.67 (no negatives)."; continue }
+            if let c = captured[r.id] { caps.append(CapturedEntry(accountId: r.id, parsedCents: c.parsedCents, cents: cents)) }
+            else { manual.append(BalanceEntry(accountId: r.id, cents: cents)) }
+        }
+        errors = errs
+        guard errs.isEmpty, !(manual.isEmpty && caps.isEmpty) else { return false }
+        let m = month
+        guard model.change({ try $0.saveMonth(m, manual: manual, captured: caps) }) else { return false }
+        model.portal.stop()
+        load(m) // fresh slate; the saved values now show as "Saved before"
+        return true
+    }
+}

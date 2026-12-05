@@ -6,7 +6,7 @@ import Observation
 
 enum SidebarItem: String, CaseIterable, Identifiable {
     case dashboard = "Dashboard", enter = "Enter balances", ledger = "Ledger", accounts = "Accounts",
-         capture = "Capture from portal", backup = "Backup & restore"
+         backup = "Backup & restore"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -14,7 +14,6 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .enter: "square.and.pencil"
         case .ledger: "list.bullet.rectangle"
         case .accounts: "building.columns"
-        case .capture: "globe"
         case .backup: "externaldrive"
         }
     }
@@ -35,6 +34,41 @@ final class AppModel {
     var ledgerMonth: String = Fmt.currentMonth()
 
     var latest: SeriesPoint? { series.last }
+
+    /// Portal capture browser and the Enter balances page's working state.
+    let portal = Portal()
+    let enter = EnterSession()
+
+    init() {
+        enter.model = self
+        portal.parse = { [unowned self] inst, payload in self.parse(inst, payload) }
+        portal.onStable = { [unowned self] profile, payload, parsed in
+            self.enter.receive(profile, payload, parsed)
+        }
+    }
+
+    /// Parses a portal page with the current capture settings.
+    func parse(_ inst: Institution, _ payload: PagePayload) -> ParseResult {
+        let cfg = (try? ledger?.captureConfig()) ?? (toleranceCents: 5, names: ["Ron": "RONALD BUCHANAN", "Mel": "MELANIE BUCHANAN"])
+        switch inst {
+        case .sunlife: return parseSunLife(payload, toleranceCents: cfg.toleranceCents)
+        case .aligned: return parseAligned(payload, names: holderNames(cfg.names))
+        }
+    }
+
+    /// Sanitized diagnostics for the latest capture, saved where the user chooses.
+    func saveDiagnostics() {
+        let names = holderNames((try? ledger?.captureConfig().names) ?? [:])
+        let text = diagnosticsReport(log: portal.log, payload: enter.latest?.payload, parsed: enter.latest?.parsed,
+                                     names: names, accessIds: PortalProfile.accessIds)
+        let panel = NSSavePanel()
+        panel.title = "Save Capture Diagnostics"
+        panel.nameFieldStringValue = "capture-diagnostics_\(Backup.stamp()).txt"
+        panel.allowedContentTypes = [.plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try text.write(to: url, atomically: true, encoding: .utf8) }
+        catch { errorMessage = error.localizedDescription }
+    }
 
     /// Opens the Mac app's ledger. On first launch, copies the web app's ledger into place first (read-only on its side).
     func open() {

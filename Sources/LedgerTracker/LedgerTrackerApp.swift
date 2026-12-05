@@ -67,10 +67,6 @@ struct ContentView: View {
             case .enter: EnterView()
             case .accounts: AccountsView()
             case .backup: BackupView()
-            case let other:
-                ContentUnavailableView(other.rawValue, systemImage: other.symbol,
-                                       description: Text("Coming in a later phase of the Mac app."))
-                    .navigationTitle(other.rawValue)
             }
     }
 }

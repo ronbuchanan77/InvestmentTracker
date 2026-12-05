@@ -1,0 +1,311 @@
+// In-app portal browser: replaces the web app's Playwright + Chrome session.
+// The USER types the password and completes MFA. The only thing this code types is the profile's access ID
+// (a username) into an empty sign-in box. It never reads, types or stores passwords, codes, cookies or tokens:
+// the web view uses a non-persistent data store that is discarded when the window closes.
+import AppKit
+import LedgerCore
+import Observation
+import WebKit
+
+struct PortalProfile: Identifiable, Hashable {
+    let id: String
+    let institution: Institution
+    let label: String
+    let owner: String?
+    let accessId: String
+    let url: URL
+
+    static let all: [PortalProfile] = [
+        .init(id: "sunlife", institution: .sunlife, label: "Sun Life", owner: nil, accessId: "000500503707",
+              url: URL(string: "https://www.sunnet.sunlife.com/signin/mysunlife/home.wca")!),
+        .init(id: "aligned-ron", institution: .aligned, label: "Aligned · Ron", owner: "Ron", accessId: "BUCHANANR378",
+              url: URL(string: "https://clientportal.aligned.digital/signin")!),
+        .init(id: "aligned-mel", institution: .aligned, label: "Aligned · Mel", owner: "Mel", accessId: "BUCHANANM418",
+              url: URL(string: "https://clientportal.aligned.digital/signin")!),
+    ]
+    static var accessIds: [String] { all.map(\.accessId) }
+}
+
+struct CaptureFailure: Error, LocalizedError {
+    let message: String
+    var debugFile: URL? = nil
+    var errorDescription: String? { message }
+}
+
+@MainActor @Observable
+final class Portal: NSObject {
+    enum State: Equatable { case idle, awaitingLogin, signedIn }
+
+    private(set) var profile: PortalProfile?
+    private(set) var state: State = .idle
+    private(set) var detected: Institution?
+    private(set) var log: [String] = []
+
+    /// Parses a payload for an institution (set by AppModel, which knows the capture settings).
+    @ObservationIgnored var parse: ((Institution, PagePayload) -> ParseResult)?
+    /// Called when the watcher has seen the same balances twice in a row. The window closes afterwards.
+    @ObservationIgnored var onStable: ((PortalProfile, PagePayload, ParseResult) -> Void)?
+
+    @ObservationIgnored private var window: NSWindow?
+    @ObservationIgnored private var webView: WKWebView?
+    @ObservationIgnored private var urlObservation: NSKeyValueObservation?
+    @ObservationIgnored private var frames: [String: (payload: PagePayload, isMain: Bool, at: Date)] = [:]
+    @ObservationIgnored private var watchTask: Task<Void, Never>?
+    @ObservationIgnored private var session = UUID()
+
+    func note(_ msg: String) {
+        log.append("\(isoNow()) \(msg)")
+        if log.count > 200 { log.removeFirst() }
+    }
+
+    // ----- session -----
+
+    func open(_ p: PortalProfile) {
+        stop()
+        session = UUID()
+        profile = p
+        state = .awaitingLogin
+        frames = [:]
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent() // in memory only: nothing persisted to disk
+        config.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15" // present as Safari, which the portals support
+        let world = WKContentWorld.world(name: "ledger-reader") // isolated from the portal's own scripts
+        let ucc = config.userContentController
+        ucc.add(WeakHandler(self), contentWorld: world, name: "ledger")
+        ucc.addUserScript(WKUserScript(source: Self.readerScript(accessId: p.accessId), injectionTime: .atDocumentEnd,
+                                       forMainFrameOnly: false, in: world))
+
+        let wv = WKWebView(frame: .zero, configuration: config)
+        wv.navigationDelegate = self
+        wv.uiDelegate = self
+        wv.allowsBackForwardNavigationGestures = true
+        urlObservation = wv.observe(\.url, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.updateState() }
+        }
+        webView = wv
+
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1150, height: 820),
+                         styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        w.title = "\(p.label) — sign in here; balances are read automatically"
+        w.isReleasedWhenClosed = false
+        w.contentView = wv
+        w.delegate = self
+        w.center()
+        w.makeKeyAndOrderFront(nil)
+        window = w
+
+        note("opening \(p.url.host() ?? "portal")")
+        wv.load(URLRequest(url: p.url))
+        startWatcher()
+    }
+
+    /// Closes the window and forgets everything read from it.
+    func stop() {
+        watchTask?.cancel(); watchTask = nil
+        urlObservation = nil
+        webView?.configuration.userContentController.removeAllScriptMessageHandlers()
+        webView?.stopLoading()
+        webView = nil
+        if let w = window { window = nil; w.delegate = nil; w.close() }
+        if profile != nil { note("session stopped") }
+        profile = nil
+        state = .idle
+        detected = nil
+        frames = [:]
+    }
+
+    private func updateState() {
+        guard let url = webView?.url?.absoluteString else { return }
+        detected = detectInstitution(url)
+        let onLogin = url == "about:blank" || url.range(of: "sign-?in|log-?in|auth|mfa|verify", options: [.regularExpression, .caseInsensitive]) != nil
+        let new: State = onLogin ? .awaitingLogin : .signedIn
+        if new != state { state = new; note(new == .signedIn ? "signed in (\(Self.safeURL(url)))" : "on sign-in page") }
+    }
+
+    /// Drops query strings and fragments, which may hold tokens.
+    static func safeURL(_ u: String) -> String {
+        guard var c = URLComponents(string: u), c.scheme == "https" || c.scheme == "http" else { return u }
+        c.query = nil; c.fragment = nil
+        return c.string ?? u
+    }
+
+    // ----- reading the page -----
+
+    /// The page as of the last reports from its frames (main frame first). nil when no window is open.
+    func currentPayload() -> PagePayload? {
+        guard webView != nil else { return nil }
+        let fresh = frames.values.filter { Date().timeIntervalSince($0.at) < 6 }.sorted { $0.isMain && !$1.isMain }
+        let main = fresh.first?.payload
+        return PagePayload(url: Self.safeURL(main?.url ?? webView?.url?.absoluteString ?? ""), title: main?.title ?? "",
+                           text: fresh.map(\.payload.text).joined(separator: "\n"), rows: fresh.flatMap(\.payload.rows))
+    }
+
+    private static func hasAmount(_ p: PagePayload) -> Bool {
+        p.text.range(of: #"\$\s?\d[\d,]*\.\d{2}"#, options: .regularExpression) != nil
+    }
+
+    /// Manual capture: waits up to 15 s for balances to render, then returns the page.
+    func captureNow() async throws -> PagePayload {
+        guard webView != nil else { throw CaptureFailure(message: "The portal window is closed. Open the portal again.") }
+        note("waiting for balances to render")
+        let s = session
+        for _ in 0..<30 {
+            if let p = currentPayload(), Self.hasAmount(p) {
+                try? await Task.sleep(for: .milliseconds(400)) // let late renders settle
+                guard s == session, let settled = currentPayload() else { break }
+                note("read \(settled.rows.count) rows")
+                return settled
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            if s != session { break }
+        }
+        let debug = await saveDebugSnapshot()
+        note("timed out waiting for balances")
+        throw CaptureFailure(message: "No balances appeared on the page. Open the page that lists your accounts and balances, then capture again.",
+                             debugFile: debug)
+    }
+
+    /// Auto-capture: once signed in, read the page every 1.5 s (read-only) until it shows balances the parser
+    /// understands, and the same balances twice in a row (so a half-rendered page isn't taken). Nothing is saved:
+    /// the user still reviews and clicks Save.
+    private func startWatcher() {
+        let s = session
+        watchTask = Task { [weak self] in
+            var lastSig: String?
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard let self, s == self.session, let p = self.profile else { return }
+                guard self.state == .signedIn, let payload = self.currentPayload(), Self.hasAmount(payload),
+                      let parsed = self.parse?(p.institution, payload), !parsed.rows.isEmpty else { lastSig = nil; continue }
+                let sig = parsed.rows.map { "\($0.key)=\($0.cents)" }.joined(separator: ",")
+                if sig == lastSig {
+                    self.note("balances found automatically (\(parsed.rows.count) accounts); staged for review")
+                    self.onStable?(p, payload, parsed)
+                    self.stop() // done with the portal: close the window
+                    return
+                }
+                lastSig = sig
+            }
+        }
+    }
+
+    /// Saves a local web archive of the page (all frames) for diagnosing a parser failure. Stays on this Mac.
+    func saveDebugSnapshot() async -> URL? {
+        guard let wv = webView else { return nil }
+        let dir = LedgerLocation.appSupportDir.appendingPathComponent("debug", isDirectory: true)
+        let data: Data? = await withCheckedContinuation { cont in wv.createWebArchiveData { cont.resume(returning: try? $0.get()) } }
+        guard let data else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let file = dir.appendingPathComponent("capture-\(Backup.stampFull()).webarchive")
+            try data.write(to: file)
+            note("debug snapshot saved: \(file.lastPathComponent)")
+            return file
+        } catch { return nil }
+    }
+
+    fileprivate func receive(_ body: Any) {
+        guard let m = body as? [String: Any], let kind = m["kind"] as? String else { return }
+        switch kind {
+        case "page":
+            guard let id = m["frameId"] as? String else { return }
+            let rows = (m["rows"] as? [[Any]] ?? []).map { $0.map { "\($0)" } }
+            frames[id] = (PagePayload(url: m["url"] as? String ?? "", title: m["title"] as? String ?? "",
+                                      text: m["text"] as? String ?? "", rows: rows),
+                          m["isMain"] as? Bool ?? false, Date())
+        case "note":
+            if let t = m["text"] as? String { note(t) }
+        default: break
+        }
+    }
+
+    // Runs in every frame, in an isolated script world. Reports table rows and visible text every 1.5 s,
+    // and fills the access ID into an empty, visible username box (never a password box; never submits).
+    private static func readerScript(accessId: String) -> String {
+        let id = (try? String(data: JSONEncoder().encode(accessId), encoding: .utf8)) ?? "null"
+        return """
+        (() => {
+          if (window.__ledgerReader) return; window.__ledgerReader = true;
+          const ACCESS_ID = \(id);
+          const frameId = Math.random().toString(36).slice(2);
+          const isMain = window.top === window;
+          const send = (m) => { try { window.webkit.messageHandlers.ledger.postMessage(m); } catch (e) {} };
+          const clean = (s) => String(s ?? '').replace(/\\s+/g, ' ').trim();
+          const read = () => {
+            const rows = [];
+            document.querySelectorAll('tr, [role="row"]').forEach((tr) => {
+              const cells = [...tr.querySelectorAll('th, td, [role="cell"], [role="gridcell"], [role="columnheader"], [role="rowheader"]')]
+                .map((c) => clean(c.innerText));
+              if (cells.some(Boolean)) rows.push(cells);
+            });
+            send({ kind: 'page', frameId, isMain, url: location.href, title: document.title, rows,
+                   text: document.body ? document.body.innerText : '' });
+          };
+          read(); setInterval(read, 1500);
+
+          if (!ACCESS_ID) return;
+          const FIELD = ['input[type="text"]', 'input[type="email"]', 'input[type="tel"]', 'input[type="number"]', 'input:not([type])']
+            .map((s) => s + ':not([readonly]):not([disabled])').join(', ');
+          const HINT = /user|login|access|client|sign.?in|card|\\bid\\b|identifier|email/i;
+          const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+          const started = Date.now();
+          const timer = setInterval(() => {
+            if (Date.now() - started > 45000) { clearInterval(timer); return; }
+            const cands = [...document.querySelectorAll(FIELD)].filter(visible).map((el) => ({ el, empty: !el.value,
+              hint: [el.name, el.id, el.autocomplete, el.placeholder, el.getAttribute('aria-label'), el.labels && el.labels[0] && el.labels[0].innerText].join(' ') }))
+              .filter((c) => !/search/i.test(c.hint));
+            const pick = cands.find((c) => HINT.test(c.hint)) || (cands.length === 1 ? cands[0] : null);
+            if (!pick) return;
+            clearInterval(timer);
+            if (!pick.empty) { send({ kind: 'note', text: 'sign-in box already had text; left it alone' }); return; }
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            setter.call(pick.el, ACCESS_ID);
+            pick.el.dispatchEvent(new Event('input', { bubbles: true }));
+            pick.el.dispatchEvent(new Event('change', { bubbles: true }));
+            send({ kind: 'note', text: 'pre-filled the access ID on the sign-in page' });
+          }, 750);
+        })();
+        """
+    }
+}
+
+extension Portal: WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        MainActor.assumeIsolated { updateState() }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        MainActor.assumeIsolated { note("navigation: \(error.localizedDescription)") }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        MainActor.assumeIsolated { note("navigation: \(error.localizedDescription)") }
+    }
+
+    /// Links that open a new window (target=_blank) load in the same window instead.
+    nonisolated func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                             for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        MainActor.assumeIsolated { if navigationAction.targetFrame == nil { webView.load(navigationAction.request) } }
+        return nil
+    }
+
+    nonisolated func windowWillClose(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            note("browser closed")
+            window = nil
+            stop()
+        }
+    }
+}
+
+/// The user content controller retains its handlers; this breaks the cycle back to Portal.
+private final class WeakHandler: NSObject, WKScriptMessageHandler {
+    weak var portal: Portal?
+    init(_ p: Portal) { portal = p }
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        let body = message.body
+        MainActor.assumeIsolated { portal?.receive(body) }
+    }
+}
