@@ -118,31 +118,36 @@ struct CaptureCard: View {
 
     var body: some View {
         Card {
-            HStack {
-                Text("Capture from portals").font(.title3.weight(.semibold))
+            Text("Capture from portals").font(.title3.weight(.semibold))
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(PortalProfile.all) { p in tile(p).frame(maxWidth: .infinity, alignment: .leading) }
             }
-            ForEach(PortalProfile.all) { p in row(p) }
         }
     }
 
-    private func row(_ p: PortalProfile) -> some View {
+    /// One institution: its name, status and buttons, side by side with the other two.
+    private func tile(_ p: PortalProfile) -> some View {
         let portal = model.portal, e = model.enter
         let active = portal.profile == p
         let res = e.results[p.id]
-        return HStack(spacing: 10) {
-            Text(p.label).fontWeight(.semibold).frame(width: 110, alignment: .leading)
-            status(p, active: active, res: res)
-            Spacer()
-            if active {
-                Button(e.busy == "capture:\(p.id)" ? "Reading…" : "Capture Now") { Task { await e.captureNow(p) } }
-                    .disabled(!e.busy.isEmpty)
-                    .help("Read the balances from the page now, instead of waiting for automatic capture")
-                Button("Close") { portal.stop() }
-            } else {
-                Button(res == nil ? "Open Portal" : "Open Again") { e.failure = nil; portal.open(p) }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(p.label).font(.callout.weight(.semibold))
+            status(p, active: active, res: res).font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                if active {
+                    Button(e.busy == "capture:\(p.id)" ? "Reading…" : "Capture Now") { Task { await e.captureNow(p) } }
+                        .disabled(!e.busy.isEmpty)
+                        .help("Read the balances from the page now, instead of waiting for automatic capture")
+                    Button("Close") { portal.stop() }
+                } else {
+                    Button(res == nil ? "Open Portal" : "Open Again") { e.failure = nil; portal.open(p) }
+                }
             }
         }
-        .font(.callout)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.35)))
     }
 
     @ViewBuilder
