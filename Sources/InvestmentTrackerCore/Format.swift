@@ -99,7 +99,7 @@ public enum Fmt {
 
     /// Reformats a dollar amount while it is being typed: "1234567.8" → "$1,234,567.8".
     /// Keeps only digits and the first decimal point, at most two decimal places, and drops leading zeros.
-    /// Empty input stays empty. Typing into the middle of the text still works, but the cursor moves to the end.
+    /// Empty input stays empty.
     public static func liveMoneyInput(_ raw: String) -> String {
         var whole = "", frac = "", seenDot = false
         for c in raw {
