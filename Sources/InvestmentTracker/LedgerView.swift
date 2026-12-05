@@ -32,7 +32,7 @@ struct LedgerView: View {
 
             if let data, data.exists {
                 let plan = planLedgerEdits(rows: data.rows, drafts: drafts)
-                table(data, plan)
+                table(data, plan).fitTableToRows()
                 HStack {
                     Text("Total (\(plan.recordedCount) accounts)").bold()
                     Spacer()
@@ -43,6 +43,7 @@ struct LedgerView: View {
             } else if data != nil {
                 ContentUnavailableView("Nothing recorded for \(Fmt.monthLabel(model.ledgerMonth)) yet", systemImage: "tray")
             }
+            Spacer(minLength: 0)
         }
         .padding(16)
     }

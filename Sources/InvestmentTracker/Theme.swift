@@ -63,8 +63,6 @@ enum Theme {
     static let pagePadding: CGFloat = 20
     /// Space between the cards on a page.
     static let sectionSpacing: CGFloat = 16
-    /// Widest a form page (like Enter balances) gets; wider windows leave the extra space beside it.
-    static let maxFormWidth: CGFloat = 960
     /// Charts grow with the window but never get shorter than this, so a small window still reads well.
     static let minChartHeight: CGFloat = 220
     /// …or taller than this, so a full-screen window doesn't stretch them into a wall.

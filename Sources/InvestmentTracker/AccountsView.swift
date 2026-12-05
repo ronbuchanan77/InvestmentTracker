@@ -79,6 +79,8 @@ struct AccountsView: View {
                 ForEach(shown) { a in TableRow(a).draggable(a.id) }
                     .dropDestination(for: String.self) { index, ids in drop(ids, at: index) }
             }
+            .fitTableToRows()
+            Spacer(minLength: 0)
         }
         .padding(16)
         .navigationTitle("Accounts")
