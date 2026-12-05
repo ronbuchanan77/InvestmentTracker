@@ -10,7 +10,7 @@ struct EnterView: View {
     var body: some View {
         let e = model.enter
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
                 header(e)
                 CaptureCard()
                 if let f = e.failure { failureBanner(f) }
@@ -18,7 +18,11 @@ struct EnterView: View {
                 Card { table(e) }
                 footer(e)
             }
-            .padding(20)
+            // A form doesn't get easier to fill in by spreading it across a wide window: past this width the
+            // cards stop growing, so the balance column stays next to the names.
+            .frame(maxWidth: Theme.maxFormWidth, alignment: .leading)
+            .padding(Theme.pagePadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Enter balances")
         .onAppear { e.loadIfNeeded() }
@@ -66,9 +70,10 @@ struct EnterView: View {
             ForEach(e.rows) { r in
                 GridRow {
                     InstitutionPill(r.account.institution)
+                    // The name takes the spare width; numbers and pills keep theirs so they never wrap mid-amount.
                     Text(r.account.displayName).lineLimit(1).fixedSize().frame(maxWidth: .infinity, alignment: .leading)
-                    Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
-                    Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit()
+                    Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner)).fixedSize()
+                    Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
                     Button { e.copyFromLast(r.id) } label: { Image(systemName: "arrow.right") }
                         .buttonStyle(.borderless).disabled(r.priorCents == nil)
                         .help("Copy last month's balance for this account")
@@ -84,6 +89,7 @@ struct EnterView: View {
                             if c.largeChange { Badge("Large change", warn: true).help("More than 20% different from the previous value") }
                         }
                     }
+                    .fixedSize()
                 }
             }
             Divider()
@@ -120,21 +126,28 @@ struct CaptureCard: View {
     var body: some View {
         Card {
             Text("Capture from portals").font(.title3.weight(.semibold))
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(PortalProfile.all) { p in tile(p).frame(maxWidth: .infinity, alignment: .leading) }
+            // Side by side when each tile has room for its whole status line; otherwise one full-width row each,
+            // rather than squeezing the text into wrapped, hyphenated scraps.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) { tiles(compact: false) }
+                HStack(alignment: .top, spacing: 12) { tiles(compact: true) }
+                VStack(alignment: .leading, spacing: 8) { tiles(compact: false) }
             }
         }
     }
 
-    /// One institution: its name, status and buttons, side by side with the other two.
-    private func tile(_ p: PortalProfile) -> some View {
+    private func tiles(compact: Bool) -> some View {
+        ForEach(PortalProfile.all) { p in tile(p, compact: compact).frame(maxWidth: .infinity, alignment: .leading) }
+    }
+
+    /// One institution: its name, status and buttons on one line, or (compact) stacked so three fit side by side.
+    private func tile(_ p: PortalProfile, compact: Bool) -> some View {
         let portal = model.portal, e = model.enter
         let active = portal.profile == p
         let res = e.results[p.id]
-        return HStack(spacing: 10) {
-            Text(p.label).font(.callout.weight(.semibold)).fixedSize()
-            status(p, active: active, res: res).font(.callout)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        let name = Text(p.label).font(.callout.weight(.semibold)).fixedSize()
+        let state = status(p, active: active, res: res).font(.callout).lineLimit(1)
+        let buttons = Group {
             if active {
                 Button(e.busy == "capture:\(p.id)" ? "Reading…" : "Capture Now") { Task { await e.captureNow(p) } }
                     .disabled(!e.busy.isEmpty)
@@ -142,6 +155,21 @@ struct CaptureCard: View {
                 Button("Close") { portal.stop() }
             } else {
                 Button(res == nil ? "Open Portal" : "Open Again") { e.failure = nil; portal.open(p) }
+            }
+        }
+        return Group {
+            if compact {
+                VStack(alignment: .leading, spacing: 6) {
+                    name
+                    state
+                    HStack(spacing: 8) { buttons }
+                }
+            } else {
+                HStack(spacing: 10) {
+                    name
+                    state.frame(maxWidth: .infinity, alignment: .leading)
+                    buttons
+                }
             }
         }
         .padding(10)

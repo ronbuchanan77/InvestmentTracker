@@ -6,7 +6,10 @@ import SwiftUI
 struct ChangeChartView: View {
     let series: [SeriesPoint]
     let months: Int
+    var chartHeight: CGFloat = 340
     @State private var hovered: String?
+    /// The chart's width, so bar labels switch to the compact style before they'd run into each other.
+    @State private var width: CGFloat = 800
 
     var body: some View {
         let (yearly, steps) = buildSteps(series, months: months)
@@ -19,7 +22,8 @@ struct ChangeChartView: View {
         let pad = max((hi - lo) * 0.08, 10_000)
         let axis = niceAxis(max(0, lo - pad) / 100, (hi + pad) / 100)
         let minBar = (axis.domain.upperBound - axis.domain.lowerBound) * 0.006 // like Recharts' minPointSize
-        let dense = steps.count > 14
+        // About 60 points per bar fits a full "+$12,345 / +1.2%" label; below that use the compact one.
+        let dense = steps.count > 14 || width / CGFloat(steps.count) < 60
         let net = steps.reduce(Int64(0)) { $0 + $1.changeCents }
         let base = steps[0].startCents
 
@@ -69,7 +73,8 @@ struct ChangeChartView: View {
                 AxisValueLabel(orientation: dense ? .verticalReversed : .horizontal)
             }
         }
-        .frame(height: 340)
+        .frame(height: chartHeight)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .padding(.top, 20) // room for labels above the tallest bar
     }
 }

@@ -9,6 +9,7 @@ struct ProjectionChartView: View {
     let series: [SeriesPoint]
     var goals: [AnnualGoal] = []
     var plan: SavingsPlan = .standard
+    var chartHeight: CGFloat = 290
     @State private var hovered: Date?
 
     private enum Line: String, CaseIterable {
@@ -154,7 +155,7 @@ struct ProjectionChartView: View {
                     }
             }
         }
-        .frame(height: 290)
+        .frame(height: chartHeight)
         .padding(.top, 12)
         .accessibilityLabel("Net worth projection")
     }
