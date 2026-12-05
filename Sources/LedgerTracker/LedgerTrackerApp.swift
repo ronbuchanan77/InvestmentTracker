@@ -17,6 +17,9 @@ struct LedgerTrackerApp: App {
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Enter Balances") { model.section = .enter }.keyboardShortcut("n", modifiers: .command)
+                Divider()
+                Button("Back Up…") { model.backUpWithPanel() }.keyboardShortcut("b", modifiers: .command)
+                Button("Restore from Backup…") { model.section = .backup }
             }
         }
 
@@ -46,19 +49,28 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
         } detail: {
-            switch model.section ?? .dashboard {
-            case .dashboard: DashboardView()
-            case .ledger: LedgerView()
-            case .enter: EnterView()
-            case .accounts: AccountsView()
-            case let other:
-                ContentUnavailableView(other.rawValue, systemImage: other.symbol,
-                                       description: Text("Coming in a later phase of the Mac app."))
-                    .navigationTitle(other.rawValue)
+            VStack(spacing: 0) {
+                BackupReminder()
+                detail
             }
         }
         .alert("Something went wrong", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+            switch model.section ?? .dashboard {
+            case .dashboard: DashboardView()
+            case .ledger: LedgerView()
+            case .enter: EnterView()
+            case .accounts: AccountsView()
+            case .backup: BackupView()
+            case let other:
+                ContentUnavailableView(other.rawValue, systemImage: other.symbol,
+                                       description: Text("Coming in a later phase of the Mac app."))
+                    .navigationTitle(other.rawValue)
+            }
     }
 }

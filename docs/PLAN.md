@@ -60,6 +60,7 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 - Settings window (⌘,): checksum tolerance, holder names.
 
 ### 4. Backup & restore
+- **✅ Built 2026-12-04.** File names use the local date (the web app uses UTC). Also lists the pre-restore safety copies, and adds File ▸ Back Up… (⌘B). A web app backup restores cleanly (tested).
 - Back up: save panel, `VACUUM INTO`, file named `ledger_YYYYMMDD.db`; records last backup date.
 - Restore: open panel, header + `integrity_check` + required tables, automatic pre-restore safety copy, swap.
 - 30-day reminder banner.
