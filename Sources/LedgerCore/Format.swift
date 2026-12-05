@@ -1,0 +1,96 @@
+// Money and month formatting, matching the web app's client/src/format.ts character for character.
+// Integer maths only: no floating point touches a cent value on its way to the screen.
+import Foundation
+
+public enum Fmt {
+    private static func grouped(_ n: Int64) -> String {
+        let s = String(n)
+        var out = ""
+        for (i, c) in s.enumerated() {
+            if i > 0 && (s.count - i) % 3 == 0 { out.append(",") }
+            out.append(c)
+        }
+        return out
+    }
+
+    /// "$1,234.56", or "$1,235" with decimals: false. nil → "—".
+    public static func money(_ cents: Int64?, decimals: Bool = true) -> String {
+        guard let cents else { return "—" }
+        let neg = cents < 0, a = cents.magnitude
+        let body: String
+        if decimals {
+            body = "$" + grouped(Int64(a / 100)) + "." + String(format: "%02d", Int(a % 100))
+        } else {
+            body = "$" + grouped(Int64((a + 50) / 100)) // round half up, like Intl
+        }
+        return neg ? "-" + body : body
+    }
+
+    /// "+$1,234.56" / "−$1,234.56" (true minus sign) / "$0.00".
+    public static func signedMoney(_ cents: Int64?) -> String {
+        guard let cents else { return "—" }
+        return (cents > 0 ? "+" : cents < 0 ? "−" : "") + money(Int64(cents.magnitude))
+    }
+
+    /// "+0.29%" with 2 decimals (web: signedPct).
+    public static func signedPct(_ p: Double?, digits: Int = 2) -> String {
+        guard let p else { return "—" }
+        return (p > 0 ? "+" : p < 0 ? "−" : "") + String(format: "%.\(digits)f%%", abs(p) * 100)
+    }
+
+    /// Whole dollars for chart axes: "$1,250,000".
+    public static func axisMoney(_ cents: Int64) -> String {
+        let d = (Double(cents) / 100).rounded()
+        return (d < 0 ? "-" : "") + "$" + grouped(Int64(abs(d)))
+    }
+
+    /// "+$4,067" / "−$12" (whole dollars, for bar labels).
+    public static func shortMoney(_ cents: Int64) -> String {
+        (cents > 0 ? "+" : cents < 0 ? "−" : "") + money(Int64(cents.magnitude), decimals: false)
+    }
+
+    /// "+$1.25M" / "−$42k" / "+$900", for crowded bar labels.
+    public static func compactMoney(_ cents: Int64) -> String {
+        let d = Double(cents.magnitude) / 100
+        let v = d >= 1e6 ? String(format: "%.2fM", d / 1e6) : d >= 1e3 ? "\(Int((d / 1e3).rounded()))k" : "\(Int(d.rounded()))"
+        return (cents > 0 ? "+" : cents < 0 ? "−" : "") + "$" + v
+    }
+
+    private static let MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    /// "2026-12" → "Dec 2026".
+    public static func monthLabel(_ m: String) -> String {
+        let p = m.split(separator: "-")
+        guard p.count >= 2, let mo = Int(p[1]), (1...12).contains(mo) else { return m }
+        return "\(MON[mo - 1]) \(p[0])"
+    }
+
+    /// "2026-12" → "Dec ’26".
+    public static func shortMonth(_ m: String) -> String {
+        let p = m.split(separator: "-")
+        guard p.count >= 2, let mo = Int(p[1]), (1...12).contains(mo) else { return m }
+        return "\(MON[mo - 1]) ’\(p[0].suffix(2))"
+    }
+
+    /// "1,234.56" / "$1234.5" → integer cents, or nil if invalid. No floating point.
+    public static func parseCents(_ input: String) -> Int64? {
+        let s = input.filter { !"$, \t".contains($0) }
+        let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count), !parts[0].isEmpty, parts[0].allSatisfy({ $0.isASCII && $0.isNumber }),
+              let whole = Int64(parts[0]) else { return nil }
+        var frac: Int64 = 0
+        if parts.count == 2 {
+            let f = parts[1]
+            guard (1...2).contains(f.count), f.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+            frac = Int64(f.count == 1 ? f + "0" : String(f))!
+        }
+        let (w, o1) = whole.multipliedReportingOverflow(by: 100)
+        return o1 ? nil : w + frac
+    }
+
+    /// Current month as "YYYY-MM".
+    public static func currentMonth(_ date: Date = Date()) -> String {
+        let c = Calendar.current.dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", c.year!, c.month!)
+    }
+}

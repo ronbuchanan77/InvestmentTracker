@@ -1,0 +1,150 @@
+import LedgerCore
+import SwiftUI
+
+/// Committed balances for one month, with where each number came from.
+struct LedgerView: View {
+    @Environment(AppModel.self) private var model
+    @State private var data: MonthData?
+    @State private var historyFor: String?
+
+    var body: some View {
+        @Bindable var model = model
+        HStack(spacing: 0) {
+            List(selection: Binding(get: { model.ledgerMonth }, set: { if let m = $0 { model.ledgerMonth = m } })) {
+                ForEach(model.series.reversed()) { p in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(Fmt.monthLabel(p.month))
+                            Text(Fmt.money(p.totalCents, decimals: false)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        Spacer()
+                        if p.incomplete {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
+                                .help("\(p.missing.count) account(s) missing")
+                        }
+                    }
+                    .tag(p.month)
+                }
+            }
+            .frame(width: 185)
+            Divider()
+            detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .navigationTitle("Ledger")
+        .task(id: "\(model.ledgerMonth)|\(model.series.count)") { data = model.month(model.ledgerMonth) }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Fmt.monthLabel(model.ledgerMonth)).font(.title2.weight(.semibold))
+                Text("Snapshot date \(data?.snapshotDate ?? "—")").foregroundStyle(.secondary)
+                Spacer()
+                Button("Enter balances") { model.section = .enter }
+            }
+            Text("Click the clock to see where a number came from. Adjusting and deleting balances arrive in the next phase.")
+                .font(.callout).foregroundStyle(.secondary)
+
+            if let data, data.exists {
+                table(data)
+                let recorded = data.rows.filter { $0.balanceCents != nil }
+                HStack {
+                    Text("Total (\(recorded.count) accounts)").bold()
+                    Spacer()
+                    Text(Fmt.money(recorded.reduce(Int64(0)) { $0 + ($1.balanceCents ?? 0) })).bold().monospacedDigit()
+                }
+                .padding(.horizontal, 8)
+            } else if data != nil {
+                ContentUnavailableView("Nothing recorded for \(Fmt.monthLabel(model.ledgerMonth)) yet", systemImage: "tray")
+            }
+        }
+        .padding(16)
+    }
+
+    private func table(_ data: MonthData) -> some View {
+        Table(data.rows) {
+            TableColumn("Account") { r in
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(r.account.displayName)
+                        if let l4 = r.account.last4, !r.account.displayName.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
+                    }
+                    Text(r.account.institution + (r.account.active ? "" : " · inactive")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .width(min: 150, ideal: 190)
+            TableColumn("Owner") { r in
+                Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
+            }
+            .width(50)
+            TableColumn("Tax bucket") { r in Text(r.account.taxBucket) }
+                .width(min: 90, ideal: 100)
+            TableColumn("Balance") { r in
+                HStack {
+                    Spacer()
+                    if let c = r.balanceCents { Text(Fmt.money(c)).monospacedDigit() } else { Badge("Missing", warn: true) }
+                }
+            }
+            .width(115)
+            TableColumn("Status") { r in
+                if r.adjusted {
+                    Badge("Adjusted", warn: true).help("Original value \(Fmt.money(r.originalCents))")
+                } else if let s = r.source {
+                    Badge(s)
+                }
+            }
+            .width(80)
+            TableColumn("") { r in
+                if r.balanceCents != nil {
+                    Button { historyFor = historyFor == r.id ? nil : r.id } label: {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("History: where this number came from")
+                    .accessibilityLabel("History")
+                        .popover(isPresented: Binding(get: { historyFor == r.id }, set: { if !$0 { historyFor = nil } }),
+                                 arrowEdge: .trailing) {
+                            HistoryView(name: r.account.displayName, entries: model.audit(model.ledgerMonth, r.id))
+                        }
+                }
+            }
+            .width(28)
+        }
+    }
+}
+
+/// Audit trail of one balance (REQ-13).
+struct HistoryView: View {
+    let name: String
+    let entries: [AuditEntry]
+
+    private static let utc: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f
+    }()
+
+    private func when(_ at: String) -> String {
+        Self.utc.date(from: at)?.formatted(date: .abbreviated, time: .shortened) ?? at
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("History · \(name)").font(.headline)
+            if entries.isEmpty { Text("No history recorded.").foregroundStyle(.secondary) }
+            ForEach(Array(entries.enumerated()), id: \.offset) { _, a in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(Text("\(a.action) · \(a.source ?? "—") · ").bold())\(Text(when(a.at)).foregroundStyle(.secondary))")
+                    Text((a.oldCents.map { Fmt.money($0) + " → " } ?? "") + (a.newCents.map { Fmt.money($0) } ?? "removed"))
+                        .foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+        }
+        .font(.callout)
+        .padding(14)
+        .frame(minWidth: 280, alignment: .leading)
+    }
+}

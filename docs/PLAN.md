@@ -45,6 +45,7 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 - **Done when:** tests pass and every month's total in the Mac copy equals the web app's.
 
 ### 2. Read views
+- **✅ Done 2026-12-04.** Also includes the year/month change waterfall chart under the net worth chart, as in the web app.
 - Sidebar: Dashboard, Enter balances, Ledger, Accounts, Capture, Backup & restore.
 - Dashboard: net worth, month-over-month $ and %, owner / institution / tax-bucket rollups, incomplete-month warning.
 - Chart: 6M / 1Y / 3Y / All, owner / institution / tax-bucket toggle, click legend to isolate, hover tooltip, pinned account breakdown.

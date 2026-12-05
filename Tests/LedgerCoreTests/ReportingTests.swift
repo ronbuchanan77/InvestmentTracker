@@ -1,0 +1,72 @@
+import Foundation
+import Testing
+@testable import LedgerCore
+
+@Test func moneyFormatsLikeTheWebApp() {
+    #expect(Fmt.money(138585906) == "$1,385,859.06")
+    #expect(Fmt.money(5) == "$0.05")
+    #expect(Fmt.money(nil) == "—")
+    #expect(Fmt.money(138585956, decimals: false) == "$1,385,860")
+    #expect(Fmt.signedMoney(406676) == "+$4,066.76")
+    #expect(Fmt.signedMoney(-406676) == "−$4,066.76")
+    #expect(Fmt.signedMoney(0) == "$0.00")
+    #expect(Fmt.signedPct(0.0029386) == "+0.29%")
+    #expect(Fmt.signedPct(-0.25) == "−25.00%")
+    #expect(Fmt.axisMoney(125_000_000) == "$1,250,000")
+    #expect(Fmt.compactMoney(125_000_000) == "+$1.25M")
+    #expect(Fmt.compactMoney(-4_200_000) == "−$42k")
+    #expect(Fmt.monthLabel("2026-12") == "Dec 2026")
+    #expect(Fmt.shortMonth("2026-01") == "Jan ’26")
+}
+
+@Test func parseCentsAcceptsWhatTheWebAppAccepts() {
+    #expect(Fmt.parseCents("1,234.56") == 123456)
+    #expect(Fmt.parseCents("$1234.5") == 123450)
+    #expect(Fmt.parseCents(" 7 ") == 700)
+    #expect(Fmt.parseCents("1.234") == nil)
+    #expect(Fmt.parseCents("-5") == nil)
+    #expect(Fmt.parseCents("abc") == nil)
+    #expect(Fmt.parseCents(".5") == nil)
+}
+
+private func point(_ month: String, _ total: Int64, incomplete: Bool = false) -> SeriesPoint {
+    SeriesPoint(month: month, totalCents: total, momCents: nil, momPct: nil, byOwner: [:], byBucket: [:], byInstitution: [:],
+                accounts: [], missing: incomplete ? ["X"] : [], incomplete: incomplete)
+}
+
+@Test func monthlyStepsSkipTheVeryFirstMonth() {
+    let s = [point("2026-09", 100), point("2026-10", 150), point("2026-11", 120, incomplete: true)]
+    let r = buildSteps(s, months: 12)
+    #expect(!r.yearly)
+    #expect(r.steps.map(\.label) == ["Oct ’26", "Nov ’26"])
+    #expect(r.steps[1].changeCents == -30)
+    #expect(r.steps[1].incomplete)
+    // A 6-month window that starts mid-history compares its first month with the month before it.
+    #expect(buildSteps(s, months: 2).steps.map(\.from) == ["2026-09", "2026-10"])
+}
+
+@Test func yearlyStepsRunFromLastSnapshotOfPreviousYear() {
+    let s = [point("2024-06", 100), point("2024-12", 200), point("2025-12", 260), point("2026-03", 300)]
+    let r = buildSteps(s, months: 0)
+    #expect(r.yearly)
+    #expect(r.steps.map(\.label) == ["2024", "2025", "2026 YTD"])
+    #expect(r.steps[0].startCents == 0 && r.steps[0].pct == nil) // history starts from $0
+    #expect(r.steps[1].from == "2024-12" && r.steps[1].changeCents == 60)
+    #expect(r.steps[2].from == "2025-12" && r.steps[2].changeCents == 40)
+    #expect(buildSteps(s, months: 36).steps.count == 3)
+}
+
+@Test func niceAxisRoundsToFriendlySteps() {
+    let r = niceAxis(1_130_000, 1_400_000)
+    #expect(r.domain == 1_100_000...1_400_000)
+    #expect(r.ticks == [1_100_000, 1_200_000, 1_300_000, 1_400_000]) // 54,000 raw step rounds up to 100,000, as in the web app
+}
+
+@Test func dimensionKeysOrderOwnersFirst() {
+    let p = SeriesPoint(month: "2026-01", totalCents: 3, momCents: nil, momPct: nil,
+                        byOwner: ["Joint": 1, "Ron": 1, "Mel": 1], byBucket: ["TFSA": 1, "Registered": 2], byInstitution: [:],
+                        accounts: [], missing: [], incomplete: false)
+    #expect(ChartDimension.owner.keys(in: [p]) == ["Ron", "Mel", "Joint"])
+    #expect(ChartDimension.bucket.keys(in: [p]) == ["Registered", "TFSA"])
+    #expect(ChartDimension.total.keys(in: [p]) == ["Net worth"])
+}
