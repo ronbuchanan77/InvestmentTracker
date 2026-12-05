@@ -118,9 +118,6 @@ struct CaptureCard: View {
         Card {
             HStack {
                 Text("Capture from portals").font(.title3.weight(.semibold))
-                Spacer()
-                Text("Sign in yourself in the window that opens; the access ID is filled in for you.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             ForEach(PortalProfile.all) { p in row(p) }
         }
