@@ -1,32 +1,24 @@
+import AppKit
 import InvestmentTrackerCore
 import SwiftUI
 
-/// Committed balances for one month, with where each number came from.
+/// Committed balances for one month, with where each number came from. Every balance is a field:
+/// typed amounts are held until Save Changes (or dropped by Revert), then saved together.
 struct LedgerView: View {
     @Environment(AppModel.self) private var model
     @State private var data: MonthData?
     @State private var historyFor: String?
-    @State private var adjusting: MonthRow?
-    @State private var deleting: MonthRow?
+    @State private var justSaved = false
 
     var body: some View {
         detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Ledger")
         .task(id: "\(model.ledgerMonth)|\(model.revision)") { data = model.month(model.ledgerMonth) }
-        .sheet(item: $adjusting) { r in AdjustSheet(month: model.ledgerMonth, row: r) }
-        .confirmationDialog(
-            deleting.map { "Delete the \(Fmt.monthLabel(model.ledgerMonth)) balance for \($0.account.displayName)?" } ?? "",
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            presenting: deleting
-        ) { r in
-            Button("Delete Balance", role: .destructive) {
-                let m = model.ledgerMonth
-                model.change { try $0.deleteBalance(m, r.id) }
-            }
-        } message: { r in
-            Text("\(Fmt.money(r.balanceCents)) will be removed from \(Fmt.monthLabel(model.ledgerMonth)). The account itself stays, and the deletion is kept in its history.")
-        }
+        .onChange(of: model.ledgerMonth) { justSaved = false }
     }
+
+    /// The shown month's unsaved edits, by account ID.
+    private var drafts: [String: String] { model.ledgerDrafts[model.ledgerMonth] ?? [:] }
 
     @ViewBuilder
     private var detail: some View {
@@ -36,20 +28,18 @@ struct LedgerView: View {
                 Text("Snapshot date \(data?.snapshotDate ?? "—")").foregroundStyle(.secondary)
                 Spacer()
                 monthSelector
-                Button("Enter balances") { model.section = .enter }.padding(.leading, 8)
             }
-            Text("Click an amount to adjust it. Click the clock to see where a number came from.")
-                .font(.callout).foregroundStyle(.secondary)
 
             if let data, data.exists {
-                table(data)
-                let recorded = data.rows.filter { $0.balanceCents != nil }
+                let plan = planLedgerEdits(rows: data.rows, drafts: drafts)
+                table(data, plan)
                 HStack {
-                    Text("Total (\(recorded.count) accounts)").bold()
+                    Text("Total (\(plan.recordedCount) accounts)").bold()
                     Spacer()
-                    Text(Fmt.money(recorded.reduce(Int64(0)) { $0 + ($1.balanceCents ?? 0) })).bold().monospacedDigit()
+                    Text(Fmt.money(plan.totalCents)).bold().monospacedDigit()
                 }
                 .padding(.horizontal, 8)
+                saveBar(plan)
             } else if data != nil {
                 ContentUnavailableView("Nothing recorded for \(Fmt.monthLabel(model.ledgerMonth)) yet", systemImage: "tray")
             }
@@ -81,18 +71,35 @@ struct LedgerView: View {
         }
     }
 
-    private func table(_ data: MonthData) -> some View {
-        Table(data.rows) {
+    /// A balance cell's text: what was typed, else the recorded amount.
+    private func cellText(_ r: MonthRow) -> Binding<String> {
+        let month = model.ledgerMonth
+        let saved = r.balanceCents.map { Fmt.money($0) } ?? ""
+        return Binding(
+            get: { model.ledgerDrafts[month]?[r.id] ?? saved },
+            set: { t in
+                justSaved = false
+                var d = model.ledgerDrafts[month] ?? [:]
+                // Back to the recorded amount (or still empty) is no edit.
+                if t == saved || Fmt.tidyMoneyInput(t) == saved { d[r.id] = nil } else { d[r.id] = t }
+                model.ledgerDrafts[month] = d.isEmpty ? nil : d
+            })
+    }
+
+    private func table(_ data: MonthData, _ plan: LedgerEditPlan) -> some View {
+        let changed = Set(plan.changes.map(\.accountId))
+        return Table(data.rows) {
+            TableColumn("Institution") { r in InstitutionPill(r.account.institution) }
+                .width(min: 80, ideal: 100)
             TableColumn("Account") { r in
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
-                        Text(r.account.displayName)
-                        if let l4 = r.account.last4, !r.account.displayName.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
-                    }
-                    Text(r.account.institution + (r.account.active ? "" : " · inactive")).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(r.account.displayName)
+                    if let l4 = r.account.last4, !r.account.displayName.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
+                    if !r.account.active { Text("inactive").font(.caption).foregroundStyle(.secondary) }
                 }
+                .lineLimit(1)
             }
-            .width(min: 150, ideal: 180)
+            .width(min: 150, ideal: 190)
             TableColumn("Owner") { r in
                 Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
             }
@@ -101,17 +108,19 @@ struct LedgerView: View {
                 .width(min: 90, ideal: 100)
             TableColumn("Balance") { r in
                 HStack {
-                    Spacer()
-                    if let c = r.balanceCents {
-                        Button(Fmt.money(c)) { adjusting = r }
-                            .buttonStyle(.plain).monospacedDigit()
-                            .help("Click to adjust")
-                    } else { Badge("Missing", warn: true) }
+                    Spacer(minLength: 0)
+                    MoneyField(text: cellText(r), label: "Balance for \(r.account.displayName)",
+                               prompt: r.balanceCents == nil ? "Missing" : nil,
+                               invalid: plan.invalid.contains(r.id), width: 140)
                 }
             }
-            .width(115)
+            .width(min: 130, ideal: 150)
             TableColumn("Status") { r in
-                if r.adjusted {
+                if changed.contains(r.id) {
+                    Badge("Edited", warn: true).help("Not saved yet. Was \(Fmt.money(r.balanceCents))")
+                } else if r.balanceCents == nil {
+                    Badge("Missing", warn: true)
+                } else if r.adjusted {
                     Badge("Adjusted", warn: true).help("Original value \(Fmt.money(r.originalCents))")
                 } else if let s = r.source {
                     Badge(sourceLabel(s))
@@ -120,70 +129,59 @@ struct LedgerView: View {
             .width(80)
             TableColumn("") { r in
                 if r.balanceCents != nil {
-                    HStack(spacing: 6) {
-                        Button { historyFor = historyFor == r.id ? nil : r.id } label: {
-                            Image(systemName: "clock.arrow.circlepath")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("History: where this number came from")
-                        .accessibilityLabel("History")
-                        .popover(isPresented: Binding(get: { historyFor == r.id }, set: { if !$0 { historyFor = nil } }),
-                                 arrowEdge: .trailing) {
-                            HistoryView(name: r.account.displayName, entries: model.audit(model.ledgerMonth, r.id))
-                        }
-                        Menu {
-                            Button("Adjust Balance…") { adjusting = r }
-                            Button("Delete Balance…", role: .destructive) { deleting = r }
-                        } label: { Image(systemName: "ellipsis.circle") }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .help("Adjust or delete this balance")
-                        .accessibilityLabel("Actions")
+                    Button { historyFor = historyFor == r.id ? nil : r.id } label: {
+                        Image(systemName: "clock.arrow.circlepath")
                     }
-                } else {
-                    Button("Enter") { model.section = .enter }.buttonStyle(.link).font(.caption)
+                    .buttonStyle(.borderless)
+                    .help("History: where this number came from")
+                    .accessibilityLabel("History")
+                    .popover(isPresented: Binding(get: { historyFor == r.id }, set: { if !$0 { historyFor = nil } }),
+                             arrowEdge: .trailing) {
+                        HistoryView(name: r.account.displayName, entries: model.audit(model.ledgerMonth, r.id))
+                    }
                 }
             }
-            .width(52)
+            .width(24)
         }
     }
-}
 
-/// Changes a committed balance (REQ-19). The first value ever saved is kept as the original.
-struct AdjustSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let month: String
-    let row: MonthRow
-    @State private var text = ""
-    @State private var error: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Adjust \(row.account.displayName)").font(.headline)
-            Text(Fmt.monthLabel(month)).foregroundStyle(.secondary)
-            LabeledContent("Current balance", value: Fmt.money(row.balanceCents)).monospacedDigit()
-            if row.adjusted { LabeledContent("Original value", value: Fmt.money(row.originalCents)).monospacedDigit() }
-            LabeledContent("New balance") {
-                MoneyField(text: $text, label: "New balance", invalid: error != nil)
+    /// Revert and Save Changes, enabled only while the month has unsaved edits (the same bar as Settings).
+    private func saveBar(_ plan: LedgerEditPlan) -> some View {
+        let dirty = !drafts.isEmpty
+        let problem = plan.invalid.isEmpty ? nil : "Type an amount, or 0 for an empty account."
+        return HStack(spacing: 12) {
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad)
+            } else if dirty {
+                Label("You have unsaved changes", systemImage: "circle.fill")
+                    .foregroundStyle(.secondary)
+                    .labelStyle(DotLabelStyle(color: Theme.warn))
+            } else if justSaved {
+                Label("Saved", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.good)
             }
-            if let error { Text(error).font(.caption).foregroundStyle(Theme.bad) }
-            Text("The original value is kept in the history.").font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Change Balance", action: save).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-            }
+            Spacer()
+            Button("Revert") { model.ledgerDrafts[model.ledgerMonth] = nil }
+                .disabled(!dirty)
+            Button("Save Changes", action: save)
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!dirty || problem != nil)
         }
-        .padding(20)
-        .frame(width: 380)
-        .onAppear { text = Fmt.money(row.balanceCents) }
+        .font(.callout)
+        .padding(.horizontal, 8)
     }
 
     private func save() {
-        guard let cents = Fmt.parseCents(text) else { error = "Enter a non-negative amount such as 12,345.67."; return }
-        if cents == row.balanceCents { dismiss(); return }
-        let (m, id) = (month, row.id)
-        if model.change({ try $0.adjustBalance(m, id, cents) }) { dismiss() }
+        // Leave the field being edited first, so it is tidied and its text is in the drafts.
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        let month = model.ledgerMonth
+        guard let data else { return }
+        let plan = planLedgerEdits(rows: data.rows, drafts: model.ledgerDrafts[month] ?? [:])
+        guard plan.invalid.isEmpty else { return }
+        if model.change({ try $0.saveLedgerEdits(month, plan.changes) }) {
+            model.ledgerDrafts[month] = nil
+            justSaved = true
+        }
     }
 }
 

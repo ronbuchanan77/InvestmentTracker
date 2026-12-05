@@ -32,6 +32,10 @@ final class AppModel {
     private(set) var plan: SavingsPlan = .standard
     /// Unsaved edits on the Settings page; kept here so they survive switching pages. nil when nothing is pending.
     var settingsDraft: SettingsDraft?
+    /// Unsaved amounts typed into the Ledger table: month → account ID → text. Held until Save; kept here so
+    /// they survive switching pages. Only cells the user changed are present.
+    var ledgerDrafts: [String: [String: String]] = [:]
+    var hasUnsavedLedgerEdits: Bool { ledgerDrafts.values.contains { !$0.isEmpty } }
     private(set) var importReport: ImportReport?
     private(set) var backupStatus: BackupStatus?
     var errorMessage: String?
@@ -169,6 +173,7 @@ final class AppModel {
             ledger = r.ledger
             importReport = nil
             settingsDraft = nil // the restored ledger has its own settings
+            ledgerDrafts = [:]  // and its own balances
             try reload()
             ledgerMonth = Fmt.currentMonth() // the ledger opens on this month (#5)
             portal.stop()
