@@ -31,8 +31,6 @@ struct EnterView: View {
             Text(Fmt.monthLabel(e.month)).font(.title2.weight(.semibold)).frame(minWidth: 110)
             Button { e.load(Fmt.addMonths(e.month, 1)) } label: { Image(systemName: "chevron.right") }.help("Next month")
             Button("Current") { e.load(Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
-            Text(e.data?.exists == true ? "Saved before · saving again replaces it" : "Not saved yet")
-                .font(.callout).foregroundStyle(.secondary)
             Spacer()
             Button("Fill the rest from last month") { e.fillFromLast() }
                 .disabled(!e.unset.contains { $0.priorCents != nil })
@@ -97,7 +95,7 @@ struct EnterView: View {
 
     private func footer(_ e: EnterSession) -> some View {
         HStack(spacing: 12) {
-            Button("Save \(Fmt.monthLabel(e.month))") {
+            Button("\(e.data?.exists == true ? "Replace" : "Save") \(Fmt.monthLabel(e.month))") {
                 let m = e.month
                 if e.save() { model.showInLedger(m) }
             }
