@@ -70,6 +70,7 @@ struct ContentView: View {
                     .badge(model.hasUnsavedEdits(s) ? Text("Unsaved").foregroundStyle(Theme.warn) : nil)
                     .tag(s)
             }
+            .id(model.sidebarRefresh)
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
         } detail: {
             VStack(spacing: 0) {

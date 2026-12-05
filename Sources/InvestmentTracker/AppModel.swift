@@ -51,9 +51,14 @@ final class AppModel {
         get { shownSection }
         set {
             guard newValue != shownSection else { return }
-            confirmLeaving([shownSection ?? .dashboard]) { [weak self] ok in if ok { self?.shownSection = newValue } }
+            confirmLeaving([shownSection ?? .dashboard]) { [weak self] ok in
+                if ok { self?.shownSection = newValue } else { self?.sidebarRefresh += 1 }
+            }
         }
     }
+    /// The sidebar List moves its highlight before asking about unsaved edits; when the user cancels, the selection
+    /// it reads back hasn't changed, so it keeps the wrong row highlighted. Bumping this rebuilds it on the shown page.
+    var sidebarRefresh = 0
     /// True while the Save / Discard / Cancel question is showing.
     var confirmingLeave = false
     /// The main window, for showing that question as a sheet. Set by WindowCloseGuard.
