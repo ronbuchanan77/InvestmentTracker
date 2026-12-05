@@ -15,7 +15,7 @@ struct EnterView: View {
                 CaptureCard()
                 if let f = e.failure { failureBanner(f) }
                 NewAccountsCard()
-                Card { table(e) }
+                table(e)
                 footer(e)
             }
             // A form doesn't get easier to fill in by spreading it across a wide window: past this width the
@@ -61,49 +61,67 @@ struct EnterView: View {
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bad.opacity(0.12)))
     }
 
+    /// The same kind of table as the Ledger and Accounts pages, with the same column widths, so the three line up.
+    /// It shows every row (the page scrolls, not the table); the total sits under it like the Ledger's.
     private func table(_ e: EnterSession) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
-            GridRow {
-                Text("Institution"); Text("Account"); Text("Owner")
-                Text("Last month").gridColumnAlignment(.trailing)
-                Text("")
-                Text("Balance").gridColumnAlignment(.trailing)
-                Text("")
-            }
-            .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-            Divider()
-            ForEach(e.rows) { r in
-                GridRow {
-                    InstitutionPill(r.account.institution)
-                    // The name takes the spare width; numbers and pills keep theirs so they never wrap mid-amount.
-                    Text(r.account.displayName).lineLimit(1).fixedSize().frame(maxWidth: .infinity, alignment: .leading)
-                    Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner)).fixedSize()
-                    Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
-                    Button { e.copyFromLast(r.id) } label: { Image(systemName: "arrow.right") }
-                        .buttonStyle(.borderless).disabled(r.priorCents == nil)
-                        .help("Copy last month's balance for this account")
-                    VStack(alignment: .trailing, spacing: 2) {
+        VStack(alignment: .leading, spacing: 10) {
+            Table(e.rows) {
+                TableColumn("Institution") { r in InstitutionPill(r.account.institution) }
+                    .width(min: 80, ideal: 100)
+                TableColumn("Account") { r in
+                    HStack(spacing: 4) {
+                        Text(r.account.displayName)
+                        if let l4 = r.account.last4, !r.account.displayName.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
+                    }
+                    .lineLimit(1)
+                }
+                .width(min: 150, ideal: 190)
+                TableColumn("Owner") { r in
+                    Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
+                }
+                .width(50)
+                TableColumn("Last month") { r in
+                    HStack(spacing: 6) {
+                        Spacer(minLength: 0)
+                        Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                        Button { e.copyFromLast(r.id) } label: { Image(systemName: "arrow.right") }
+                            .buttonStyle(.borderless).disabled(r.priorCents == nil)
+                            .help("Copy last month's balance for this account")
+                            .accessibilityLabel("Copy last month's balance for \(r.account.displayName)")
+                    }
+                }
+                .width(min: 120, ideal: 130)
+                TableColumn("Balance") { r in
+                    HStack {
+                        Spacer(minLength: 0)
                         MoneyField(text: Binding(get: { e.vals[r.id] ?? "" }, set: { e.setValue(r.id, $0) }),
                                    label: "Balance for \(r.account.displayName)",
-                                   unset: !e.entered.contains(r.id), invalid: e.errors[r.id] != nil)
-                        if let err = e.errors[r.id] { Text(err).font(.caption).foregroundStyle(Theme.bad) }
+                                   unset: !e.entered.contains(r.id), invalid: e.errors[r.id] != nil, width: 140)
+                            .help(e.errors[r.id] ?? "")
                     }
-                    HStack(spacing: 4) {
-                        if let c = e.captured[r.id] {
-                            Badge("captured").help("Read from the portal: \(Fmt.money(c.parsedCents))")
-                            if c.largeChange { Badge("Large change", warn: true).help("More than 20% different from the previous value") }
+                }
+                .width(min: 130, ideal: 150)
+                TableColumn("Status") { r in
+                    if let err = e.errors[r.id] {
+                        Badge("Not a number", warn: true).help(err)
+                    } else if let c = e.captured[r.id] {
+                        if c.largeChange {
+                            Badge("Large change", warn: true)
+                                .help("Read from the portal: \(Fmt.money(c.parsedCents)). More than 20% different from the previous value")
+                        } else {
+                            Badge("Captured").help("Read from the portal: \(Fmt.money(c.parsedCents))")
                         }
                     }
-                    .fixedSize()
                 }
+                .width(min: 80, ideal: 96)
             }
-            Divider()
-            GridRow {
-                Text("Total").bold(); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+            .fitTableToRows(scrolls: false)
+            HStack {
+                Text("Total (\(e.rows.count) accounts)").bold()
+                Spacer()
                 Text(Fmt.money(e.total)).bold().monospacedDigit()
-                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
             }
+            .padding(.horizontal, 8)
         }
     }
 
