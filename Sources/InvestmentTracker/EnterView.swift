@@ -15,13 +15,10 @@ struct EnterView: View {
                 CaptureCard()
                 if let f = e.failure { failureBanner(f) }
                 NewAccountsCard()
-                table(e)
-                footer(e)
+                VStack(alignment: .leading, spacing: 10) { table(e); footer(e) }
             }
-            // A form doesn't get easier to fill in by spreading it across a wide window: past this width the
-            // cards stop growing, so the balance column stays next to the names.
-            .frame(maxWidth: Theme.maxFormWidth, alignment: .leading)
-            .padding(Theme.pagePadding)
+            // The same width and margins as the Ledger and Accounts pages, so the three tables line up.
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Enter balances")
@@ -29,10 +26,12 @@ struct EnterView: View {
         .onChange(of: model.revision) { if e.data == nil { e.loadIfNeeded() } }
     }
 
+    /// Laid out like the Ledger's: the month on the left, the month controls on the right.
     private func header(_ e: EnterSession) -> some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(Fmt.monthLabel(e.month)).font(.title2.weight(.semibold))
+            Spacer()
             Button { switchMonth(e, Fmt.addMonths(e.month, -1)) } label: { Image(systemName: "chevron.left") }.help("Previous month")
-            Text(Fmt.monthLabel(e.month)).font(.title2.weight(.semibold)).frame(minWidth: 110)
             Button { switchMonth(e, Fmt.addMonths(e.month, 1)) } label: { Image(systemName: "chevron.right") }.help("Next month")
                 .disabled(e.month >= Fmt.currentMonth())
             Button("Current") { switchMonth(e, Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
@@ -125,8 +124,15 @@ struct EnterView: View {
         }
     }
 
+    /// The same bar as the Ledger's: what's still needed on the left, the button on the right.
     private func footer(_ e: EnterSession) -> some View {
         HStack(spacing: 12) {
+            if !e.unset.isEmpty {
+                Label("\(e.unset.count) account\(e.unset.count > 1 ? "s" : "") still need\(e.unset.count > 1 ? "" : "s") a balance. Type 0 for an empty account.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
             Button("\(e.data?.exists == true ? "Replace" : "Save") \(Fmt.monthLabel(e.month))") {
                 let m = e.month
                 if e.save() { model.showInLedger(m) }
@@ -134,11 +140,9 @@ struct EnterView: View {
             .buttonStyle(.borderedProminent)
             .keyboardShortcut("s", modifiers: .command)
             .disabled(!e.unset.isEmpty || e.rows.isEmpty || !e.busy.isEmpty)
-            if !e.unset.isEmpty {
-                Text("\(e.unset.count) account\(e.unset.count > 1 ? "s" : "") still need\(e.unset.count > 1 ? "" : "s") a balance. Type 0 for an empty account.")
-                    .foregroundStyle(.secondary)
-            }
         }
+        .font(.callout)
+        .padding(.horizontal, 8)
     }
 }
 
