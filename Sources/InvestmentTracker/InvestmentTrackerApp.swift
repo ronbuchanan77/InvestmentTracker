@@ -1,14 +1,14 @@
 import AppKit
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 @main
-struct LedgerTrackerApp: App {
+struct InvestmentTrackerApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var model = AppModel()
 
     var body: some Scene {
-        Window("Ledger Tracker", id: "main") {
+        Window("Investment Tracker", id: "main") {
             ContentView()
                 .environment(model)
                 .task { model.open() }

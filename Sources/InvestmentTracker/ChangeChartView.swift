@@ -1,5 +1,5 @@
 import Charts
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 /// Waterfall of net-worth changes: one bar per month for ranges up to a year, one per calendar year beyond that.
@@ -30,9 +30,6 @@ struct ChangeChartView: View {
             Text("Net over this range: \(Text(netText).foregroundStyle(Theme.change(net)).bold())").foregroundStyle(.secondary)
         }
         .font(.callout)
-        Text(yearly ? "Each bar runs from the last snapshot of the previous year to the last snapshot of that year."
-                    : "Each bar runs from the previous month-end snapshot to that month’s.")
-            .font(.caption).foregroundStyle(.secondary)
 
         Chart {
             ForEach(steps) { s in

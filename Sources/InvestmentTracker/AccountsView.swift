@@ -1,4 +1,4 @@
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 let TAX_BUCKETS = ["Registered", "Spousal RRSP", "TFSA", "Non-Registered"]

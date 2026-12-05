@@ -3,13 +3,27 @@
 import Foundation
 
 public enum LedgerLocation {
-    /// ~/Library/Application Support/LedgerTracker, or LEDGER_DATA_DIR when set (used to try the app on a scratch copy).
+    /// ~/Library/Application Support/InvestmentTracker, or INVESTMENT_TRACKER_DATA_DIR when set (used to try the app on a scratch copy).
     public static var appSupportDir: URL {
-        if let dir = ProcessInfo.processInfo.environment["LEDGER_DATA_DIR"], !dir.isEmpty {
+        if let dir = ProcessInfo.processInfo.environment["INVESTMENT_TRACKER_DATA_DIR"], !dir.isEmpty {
             return URL(fileURLWithPath: dir, isDirectory: true)
         }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("InvestmentTracker", isDirectory: true)
+    }
+    /// Where the data lived while the app was called Ledger Tracker.
+    public static var legacyAppSupportDir: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("LedgerTracker", isDirectory: true)
+    }
+    /// Moves the data folder from its Ledger Tracker location to the Investment Tracker one, once.
+    /// Does nothing when INVESTMENT_TRACKER_DATA_DIR is set, when the new folder already exists or when there is no old one.
+    public static func moveLegacyFolderIfNeeded() throws {
+        let fm = FileManager.default
+        guard ProcessInfo.processInfo.environment["INVESTMENT_TRACKER_DATA_DIR"]?.isEmpty ?? true,
+              !fm.fileExists(atPath: appSupportDir.path),
+              fm.fileExists(atPath: legacyAppSupportDir.path) else { return }
+        try fm.moveItem(at: legacyAppSupportDir, to: appSupportDir)
     }
     /// The Mac app's own ledger.
     public static var ledgerFile: URL { appSupportDir.appendingPathComponent("ledger.db") }

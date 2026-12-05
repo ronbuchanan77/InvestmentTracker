@@ -1,5 +1,5 @@
 import AppKit
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 extension Color {

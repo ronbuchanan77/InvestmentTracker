@@ -1,4 +1,4 @@
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 // The Settings page (sidebar, or ⌘,). Every section edits one draft, and the bar at the bottom saves or reverts all of

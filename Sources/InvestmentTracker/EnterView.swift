@@ -1,5 +1,5 @@
 import AppKit
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 /// One page for the month: three portal captures at the top, every account's balance below.
@@ -30,12 +30,8 @@ struct EnterView: View {
             Button { e.load(Fmt.addMonths(e.month, -1)) } label: { Image(systemName: "chevron.left") }.help("Previous month")
             Text(Fmt.monthLabel(e.month)).font(.title2.weight(.semibold)).frame(minWidth: 110)
             Button { e.load(Fmt.addMonths(e.month, 1)) } label: { Image(systemName: "chevron.right") }.help("Next month")
-            Button("This month") { e.load(Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
-            Text(e.data?.exists == true ? "Saved before · saving again replaces it" : "Not saved yet")
-                .font(.callout).foregroundStyle(.secondary)
-            Spacer()
-            Button("Fill the rest from last month") { e.fillFromLast() }
-                .disabled(!e.unset.contains { $0.priorCents != nil })
+                .disabled(e.month >= Fmt.currentMonth())
+            Button("Current") { e.load(Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
         }
     }
 
@@ -61,6 +57,7 @@ struct EnterView: View {
             GridRow {
                 Text("Institution"); Text("Account"); Text("Owner")
                 Text("Last month").gridColumnAlignment(.trailing)
+                Text("")
                 Text("Balance").gridColumnAlignment(.trailing)
                 Text("")
             }
@@ -72,6 +69,9 @@ struct EnterView: View {
                     Text(r.account.displayName).lineLimit(1).fixedSize().frame(maxWidth: .infinity, alignment: .leading)
                     Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
                     Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit()
+                    Button { e.copyFromLast(r.id) } label: { Image(systemName: "arrow.right") }
+                        .buttonStyle(.borderless).disabled(r.priorCents == nil)
+                        .help("Copy last month's balance for this account")
                     VStack(alignment: .trailing, spacing: 2) {
                         MoneyField(text: Binding(get: { e.vals[r.id] ?? "" }, set: { e.setValue(r.id, $0) }),
                                    unset: !e.entered.contains(r.id), invalid: e.errors[r.id] != nil,
@@ -89,6 +89,7 @@ struct EnterView: View {
             Divider()
             GridRow {
                 Text("Total").bold(); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                 Text(Fmt.money(e.total)).bold().monospacedDigit()
                 Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
             }
@@ -97,7 +98,7 @@ struct EnterView: View {
 
     private func footer(_ e: EnterSession) -> some View {
         HStack(spacing: 12) {
-            Button("Save \(Fmt.monthLabel(e.month))") {
+            Button("\(e.data?.exists == true ? "Replace" : "Save") \(Fmt.monthLabel(e.month))") {
                 let m = e.month
                 if e.save() { model.showInLedger(m) }
             }
@@ -118,24 +119,22 @@ struct CaptureCard: View {
 
     var body: some View {
         Card {
-            HStack {
-                Text("Capture from portals").font(.title3.weight(.semibold))
-                Spacer()
-                Text("Sign in yourself in the window that opens; the access ID is filled in for you.")
-                    .font(.caption).foregroundStyle(.secondary)
+            Text("Capture from portals").font(.title3.weight(.semibold))
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(PortalProfile.all) { p in tile(p).frame(maxWidth: .infinity, alignment: .leading) }
             }
-            ForEach(PortalProfile.all) { p in row(p) }
         }
     }
 
-    private func row(_ p: PortalProfile) -> some View {
+    /// One institution: its name, status and buttons, side by side with the other two.
+    private func tile(_ p: PortalProfile) -> some View {
         let portal = model.portal, e = model.enter
         let active = portal.profile == p
         let res = e.results[p.id]
         return HStack(spacing: 10) {
-            Text(p.label).fontWeight(.semibold).frame(width: 110, alignment: .leading)
-            status(p, active: active, res: res)
-            Spacer()
+            Text(p.label).font(.callout.weight(.semibold)).fixedSize()
+            status(p, active: active, res: res).font(.callout)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if active {
                 Button(e.busy == "capture:\(p.id)" ? "Reading…" : "Capture Now") { Task { await e.captureNow(p) } }
                     .disabled(!e.busy.isEmpty)
@@ -145,7 +144,9 @@ struct CaptureCard: View {
                 Button(res == nil ? "Open Portal" : "Open Again") { e.failure = nil; portal.open(p) }
             }
         }
-        .font(.callout)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.35)))
     }
 
     @ViewBuilder

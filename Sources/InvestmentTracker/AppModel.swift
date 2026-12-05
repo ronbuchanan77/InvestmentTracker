@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import UniformTypeIdentifiers
-import LedgerCore
+import InvestmentTrackerCore
 import Observation
 
 enum SidebarItem: String, CaseIterable, Identifiable {
@@ -87,6 +87,7 @@ final class AppModel {
         guard ledger == nil else { return }
         let file = LedgerLocation.ledgerFile
         do {
+            try LedgerLocation.moveLegacyFolderIfNeeded()
             try FileManager.default.createDirectory(at: LedgerLocation.appSupportDir, withIntermediateDirectories: true)
             if !FileManager.default.fileExists(atPath: file.path),
                FileManager.default.fileExists(atPath: LedgerLocation.webAppLedgerFile.path) {

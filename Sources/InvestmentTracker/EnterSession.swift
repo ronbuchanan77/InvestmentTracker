@@ -1,5 +1,5 @@
 import Foundation
-import LedgerCore
+import InvestmentTrackerCore
 import Observation
 
 /// The Enter balances page's working state. Lives on AppModel so typing and captures survive switching pages,
@@ -31,7 +31,9 @@ final class EnterSession {
     var total: Int64 { rows.reduce(0) { $0 + (Fmt.parseCents(vals[$1.id] ?? "") ?? 0) } }
 
     /// Switches month. Every month starts from a clean slate: $0.00 in red until captured, typed or filled.
-    func load(_ m: String) {
+    /// Future months are never entered: asking for one lands on the current month.
+    func load(_ requested: String) {
+        let m = min(requested, Fmt.currentMonth())
         month = m
         data = model?.month(m)
         vals = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, Fmt.money(0)) })
@@ -42,8 +44,10 @@ final class EnterSession {
 
     func setValue(_ id: String, _ v: String) { vals[id] = v; entered.insert(id); errors[id] = nil }
 
-    func fillFromLast() {
-        for r in unset { if let p = r.priorCents { vals[r.id] = Fmt.money(p); entered.insert(r.id) } }
+    /// Copies one account's last-month balance into this month.
+    func copyFromLast(_ id: String) {
+        guard let p = rows.first(where: { $0.id == id })?.priorCents else { return }
+        vals[id] = Fmt.money(p); entered.insert(id); errors[id] = nil
     }
 
     // ----- captures -----

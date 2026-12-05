@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import LedgerCore
+@testable import InvestmentTrackerCore
 
 @Test func moneyFormatsLikeTheWebApp() {
     #expect(Fmt.money(138585906) == "$1,385,859.06")

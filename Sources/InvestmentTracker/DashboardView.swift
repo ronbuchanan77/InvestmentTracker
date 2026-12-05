@@ -1,4 +1,4 @@
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 /// The dashboard's chart tabs. Add a case here to add a tab.
@@ -58,14 +58,12 @@ struct DashboardView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     Text(Fmt.money(latest.totalCents, decimals: false))
                         .font(.system(size: 34, weight: .semibold)).monospacedDigit()
-                    Text(Fmt.monthLabel(latest.month)).foregroundStyle(.secondary)
                     if latest.momCents != nil {
                         Text("\(Fmt.signedMoney(latest.momCents)) (\(Fmt.signedPct(latest.momPct))) vs last month")
                             .foregroundStyle(Theme.change(latest.momCents)).monospacedDigit()
                     }
                     if latest.incomplete { Badge("Incomplete month", warn: true) }
                 }
-                Text("Assets only, in CAD. Each point is a month-end snapshot.").font(.callout).foregroundStyle(.secondary)
                 if let r = thisYear { goalSummary(r) }
             }
 
@@ -90,7 +88,7 @@ struct DashboardView: View {
                     Picker("Break down by", selection: $dim) {
                         ForEach(ChartDimension.allCases) { Text($0.rawValue).tag($0) }
                     }
-                    .pickerStyle(.segmented).fixedSize()
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
                     .onChange(of: dim) { isolated = nil; hovered = nil }
                     NetWorthChart(points: visible, dim: dim, keys: keys, shown: shown, goalLine: goalLine,
                                   hovered: $hovered, pinned: $pinned)
@@ -123,14 +121,8 @@ struct DashboardView: View {
         HStack(spacing: 6) {
             Image(systemName: "flag.fill").foregroundStyle(Theme.goal)
             Text("\(String(r.goal.year)) goal \(Fmt.money(r.goal.cents, decimals: false))")
-            if let d = r.differenceCents {
-                let label = switch r.status {
-                case .met: "met by"; case .missed: "missed by"
-                case .ahead: "ahead of the goal line by"; default: "behind the goal line by"
-                }
-                Text("· \(label) \(Fmt.money(abs(d), decimals: false))").foregroundStyle(Theme.change(d))
-            }
-            Button("Edit Goals") { model.section = .settings }.buttonStyle(.link)
+            Button { model.section = .settings } label: { Image(systemName: "pencil") }
+                .buttonStyle(.borderless).help("Edit goals")
         }
         .font(.callout).monospacedDigit()
     }

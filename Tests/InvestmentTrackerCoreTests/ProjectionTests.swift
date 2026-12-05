@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import LedgerCore
+@testable import InvestmentTrackerCore
 
 private func pt(_ month: String, _ total: Int64, incomplete: Bool = false) -> SeriesPoint {
     SeriesPoint(month: month, totalCents: total, momCents: nil, momPct: nil, byOwner: [:], byBucket: [:], byInstitution: [:],
