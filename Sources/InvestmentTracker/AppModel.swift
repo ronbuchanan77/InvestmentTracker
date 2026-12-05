@@ -40,11 +40,25 @@ final class AppModel {
     private(set) var backupStatus: BackupStatus?
     var errorMessage: String?
 
-    /// Sidebar selection and the month the Ledger view shows, so other views can jump there.
-    /// Remembered between launches.
-    var section: SidebarItem? = SidebarItem(rawValue: UserDefaults.standard.string(forKey: "section") ?? "") ?? .dashboard {
-        didSet { UserDefaults.standard.set(section?.rawValue, forKey: "section") }
+    /// The page showing. Remembered between launches. Change pages through `section`, which asks first when
+    /// the page being left has unsaved edits.
+    var shownSection: SidebarItem? = SidebarItem(rawValue: UserDefaults.standard.string(forKey: "section") ?? "") ?? .dashboard {
+        didSet { UserDefaults.standard.set(shownSection?.rawValue, forKey: "section") }
     }
+    /// Sidebar selection, so other views can jump to a page. Setting it leaves the current page only once any unsaved
+    /// edits there are saved or discarded (see UnsavedChanges.swift); if the user cancels, the page stays.
+    var section: SidebarItem? {
+        get { shownSection }
+        set {
+            guard newValue != shownSection else { return }
+            confirmLeaving([shownSection ?? .dashboard]) { [weak self] ok in if ok { self?.shownSection = newValue } }
+        }
+    }
+    /// True while the Save / Discard / Cancel question is showing.
+    var confirmingLeave = false
+    /// The main window, for showing that question as a sheet. Set by WindowCloseGuard.
+    @ObservationIgnored weak var window: NSWindow?
+    /// The month the Ledger view shows, so other views can jump there.
     /// Bumped by Edit ▸ Find Account (⌘F) so the Accounts page focuses its search box.
     var findAccount = 0
     var ledgerMonth: String = Fmt.currentMonth()
