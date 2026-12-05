@@ -145,3 +145,13 @@ enum MonthDate {
         return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: 1))!
     }
 }
+
+/// One label-and-amount row of a chart tooltip, for use inside a `Grid`. The amounts share one trailing-aligned column,
+/// so their digits line up from row to row; a note such as "(+3.50%)" sits in its own column after the amount.
+func tooltipRow(_ label: String, _ amount: Text, note: Text? = nil) -> some View {
+    GridRow {
+        Text(label).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        amount.gridColumnAlignment(.trailing)
+        note ?? Text(verbatim: "")
+    }
+}

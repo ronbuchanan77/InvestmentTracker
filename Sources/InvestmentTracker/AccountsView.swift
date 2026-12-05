@@ -30,17 +30,23 @@ struct AccountsView: View {
                         .help("Drag to reorder")
                 }
                 .width(16)
+                TableColumn("Institution") { a in
+                    InstitutionPill(a.institution).opacity(a.active ? 1 : 0.55)
+                }
+                .width(min: 80, ideal: 100)
                 TableColumn("Account") { a in
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 4) {
-                            Text(a.name)
-                            if let l4 = a.last4, !a.name.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
-                        }
-                        Text("\(a.institution) · \(a.accountType)").font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Text(a.name)
+                        if let l4 = a.last4, !a.name.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
                     }
+                    .lineLimit(1)
                     .opacity(a.active ? 1 : 0.55)
                 }
-                .width(min: 140, ideal: 220)
+                .width(min: 140, ideal: 200)
+                TableColumn("Type") { a in
+                    Text(a.accountType).foregroundStyle(.secondary).opacity(a.active ? 1 : 0.55)
+                }
+                .width(min: 50, ideal: 70)
                 TableColumn("Alias") { a in
                     CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(a.name)") { v in
                         model.change { try $0.updateAccount(a.id, AccountPatch(alias: v)) }
