@@ -156,7 +156,7 @@ struct SettingsView: View {
     }
 }
 
-private struct DotLabelStyle: LabelStyle {
+struct DotLabelStyle: LabelStyle {
     let color: Color
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 6) { Circle().fill(color).frame(width: 7, height: 7); configuration.title }

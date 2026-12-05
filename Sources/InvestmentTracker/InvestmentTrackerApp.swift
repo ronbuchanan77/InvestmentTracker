@@ -57,7 +57,7 @@ struct ContentView: View {
                 // .tag must stay the outermost modifier: under another modifier the List can't see it, falls back
                 // to the item's String id, and no longer matches the SidebarItem selection (rows stop responding).
                 Label(s.rawValue, systemImage: s.symbol)
-                    .badge(s == .settings && model.settingsDirty ? Text("Unsaved").foregroundStyle(Theme.warn) : nil)
+                    .badge((s == .settings && model.settingsDirty) || (s == .ledger && model.hasUnsavedLedgerEdits) ? Text("Unsaved").foregroundStyle(Theme.warn) : nil)
                     .tag(s)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
