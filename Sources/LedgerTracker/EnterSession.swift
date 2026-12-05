@@ -42,8 +42,10 @@ final class EnterSession {
 
     func setValue(_ id: String, _ v: String) { vals[id] = v; entered.insert(id); errors[id] = nil }
 
-    func fillFromLast() {
-        for r in unset { if let p = r.priorCents { vals[r.id] = Fmt.money(p); entered.insert(r.id) } }
+    /// Copies one account's last-month balance into this month.
+    func copyFromLast(_ id: String) {
+        guard let p = rows.first(where: { $0.id == id })?.priorCents else { return }
+        vals[id] = Fmt.money(p); entered.insert(id); errors[id] = nil
     }
 
     // ----- captures -----

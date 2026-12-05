@@ -31,9 +31,6 @@ struct EnterView: View {
             Text(Fmt.monthLabel(e.month)).font(.title2.weight(.semibold)).frame(minWidth: 110)
             Button { e.load(Fmt.addMonths(e.month, 1)) } label: { Image(systemName: "chevron.right") }.help("Next month")
             Button("Current") { e.load(Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
-            Spacer()
-            Button("Fill the rest from last month") { e.fillFromLast() }
-                .disabled(!e.unset.contains { $0.priorCents != nil })
         }
     }
 
@@ -59,6 +56,7 @@ struct EnterView: View {
             GridRow {
                 Text("Institution"); Text("Account"); Text("Owner")
                 Text("Last month").gridColumnAlignment(.trailing)
+                Text("")
                 Text("Balance").gridColumnAlignment(.trailing)
                 Text("")
             }
@@ -70,6 +68,9 @@ struct EnterView: View {
                     Text(r.account.displayName).lineLimit(1).fixedSize().frame(maxWidth: .infinity, alignment: .leading)
                     Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
                     Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit()
+                    Button { e.copyFromLast(r.id) } label: { Image(systemName: "arrow.right") }
+                        .buttonStyle(.borderless).disabled(r.priorCents == nil)
+                        .help("Copy last month's balance for this account")
                     VStack(alignment: .trailing, spacing: 2) {
                         MoneyField(text: Binding(get: { e.vals[r.id] ?? "" }, set: { e.setValue(r.id, $0) }),
                                    unset: !e.entered.contains(r.id), invalid: e.errors[r.id] != nil,
@@ -87,6 +88,7 @@ struct EnterView: View {
             Divider()
             GridRow {
                 Text("Total").bold(); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]); Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                 Text(Fmt.money(e.total)).bold().monospacedDigit()
                 Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
             }
