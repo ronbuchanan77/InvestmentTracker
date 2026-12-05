@@ -78,3 +78,28 @@ private func point(_ month: String, _ total: Int64, incomplete: Bool = false) ->
     #expect(Fmt.addMonths("2026-01", -1) == "2025-12")
     #expect(Fmt.addMonths("2026-05", -17) == "2024-12")
 }
+
+@Test func moneyInputFormatsWhileTyping() {
+    #expect(Fmt.liveMoneyInput("") == "")
+    #expect(Fmt.liveMoneyInput("5") == "$5")
+    #expect(Fmt.liveMoneyInput("1234567") == "$1,234,567")
+    #expect(Fmt.liveMoneyInput("$1,234,5678") == "$12,345,678")
+    #expect(Fmt.liveMoneyInput("1234.") == "$1,234.")
+    #expect(Fmt.liveMoneyInput("1234.5") == "$1,234.5")
+    #expect(Fmt.liveMoneyInput("1234.567") == "$1,234.56")   // at most two decimals
+    #expect(Fmt.liveMoneyInput("1.2.3") == "$1.23")          // only the first point counts
+    #expect(Fmt.liveMoneyInput(".5") == "$0.5")
+    #expect(Fmt.liveMoneyInput("$05") == "$5")               // typed after a lone 0
+    #expect(Fmt.liveMoneyInput("$0") == "$0")
+    #expect(Fmt.liveMoneyInput("12a3") == "$123")            // letters are dropped
+    #expect(Fmt.liveMoneyInput("abc") == "")
+    #expect(Fmt.liveMoneyInput("$") == "")
+}
+
+@Test func moneyInputTidiesWhenLeft() {
+    #expect(Fmt.tidyMoneyInput("$1,234.5") == "$1,234.50")
+    #expect(Fmt.tidyMoneyInput("$1,234.") == "$1,234.00")
+    #expect(Fmt.tidyMoneyInput("$1,234.56", decimals: false) == "$1,235")
+    #expect(Fmt.tidyMoneyInput("") == "")
+    #expect(Fmt.tidyMoneyInput("-5") == "-5") // invalid stays as typed
+}

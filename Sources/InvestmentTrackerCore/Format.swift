@@ -3,8 +3,10 @@
 import Foundation
 
 public enum Fmt {
-    private static func grouped(_ n: Int64) -> String {
-        let s = String(n)
+    private static func grouped(_ n: Int64) -> String { grouped(digits: String(n)) }
+
+    /// "1234567" → "1,234,567". Works on the digit string, so any length is safe.
+    private static func grouped(digits s: String) -> String {
         var out = ""
         for (i, c) in s.enumerated() {
             if i > 0 && (s.count - i) % 3 == 0 { out.append(",") }
@@ -88,8 +90,29 @@ public enum Fmt {
         return o1 ? nil : w + frac
     }
 
-    /// Tidies a typed amount into "$1,234.56" once it parses; leaves invalid text alone so the error stays visible.
-    public static func tidyMoneyInput(_ raw: String) -> String { parseCents(raw).map { money($0) } ?? raw }
+    /// Tidies a typed amount into "$1,234.56" (or "$1,235" with decimals: false) once it parses;
+    /// leaves invalid text alone so the error stays visible.
+    public static func tidyMoneyInput(_ raw: String, decimals: Bool = true) -> String {
+        let s = raw.hasSuffix(".") ? String(raw.dropLast()) : raw // "$5." → "$5.00"
+        return parseCents(s).map { money($0, decimals: decimals) } ?? raw
+    }
+
+    /// Reformats a dollar amount while it is being typed: "1234567.8" → "$1,234,567.8".
+    /// Keeps only digits and the first decimal point, at most two decimal places, and drops leading zeros.
+    /// Empty input stays empty. Typing into the middle of the text still works, but the cursor moves to the end.
+    public static func liveMoneyInput(_ raw: String) -> String {
+        var whole = "", frac = "", seenDot = false
+        for c in raw {
+            if c == "." {
+                seenDot = true
+            } else if c.isASCII && c.isNumber {
+                if !seenDot { whole.append(c) } else if frac.count < 2 { frac.append(c) }
+            }
+        }
+        if whole.isEmpty && !seenDot { return "" }
+        let trimmed = String(whole.drop { $0 == "0" })
+        return "$" + grouped(digits: trimmed.isEmpty ? "0" : trimmed) + (seenDot ? "." + frac : "")
+    }
 
     /// Adds `delta` months to "YYYY-MM".
     public static func addMonths(_ m: String, _ delta: Int) -> String {
