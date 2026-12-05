@@ -24,17 +24,12 @@ struct AccountsView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Account IDs never change. Aliases, owners, tax buckets, order and the active flag can. Only the last four digits of an account number are shown.")
                 .font(.callout).foregroundStyle(.secondary)
-            Table(shown) {
-                TableColumn("Order") { a in
-                    HStack(spacing: 2) {
-                        Button { move(a, up: true) } label: { Image(systemName: "chevron.up") }
-                            .help("Move up").disabled(!query.isEmpty || isFirst(a))
-                        Button { move(a, up: false) } label: { Image(systemName: "chevron.down") }
-                            .help("Move down").disabled(!query.isEmpty || isLast(a))
-                    }
-                    .buttonStyle(.borderless)
+            Table(of: Account.self) {
+                TableColumn("") { _ in
+                    Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                        .help("Drag to reorder")
                 }
-                .width(46)
+                .width(16)
                 TableColumn("Account") { a in
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
@@ -74,6 +69,9 @@ struct AccountsView: View {
                     .labelsHidden()
                 }
                 .width(50)
+            } rows: {
+                ForEach(shown) { a in TableRow(a).draggable(a.id) }
+                    .dropDestination(for: String.self) { index, ids in drop(ids, at: index) }
             }
         }
         .padding(16)
@@ -89,11 +87,22 @@ struct AccountsView: View {
         .sheet(isPresented: $registering) { RegisterAccountSheet() }
     }
 
-    // Moving only swaps within the active (or inactive) group, matching LedgerService.moveAccount.
-    private func group(_ a: Account) -> [Account] { model.accounts.filter { $0.active == a.active } }
-    private func isFirst(_ a: Account) -> Bool { group(a).first?.id == a.id }
-    private func isLast(_ a: Account) -> Bool { group(a).last?.id == a.id }
-    private func move(_ a: Account, up: Bool) { model.change { try $0.moveAccount(a.id, up: up) } }
+    /// A dragged account lands just above the row it was dropped on (or last, below every row).
+    /// LedgerService.moveAccount keeps active accounts above inactive ones.
+    private func drop(_ ids: [String], at index: Int) {
+        let rows = shown
+        let known = Set(model.accounts.map(\.id))
+        let target = rows.indices.contains(index) ? rows[index].id : nil
+        for id in ids where known.contains(id) {
+            // In a filtered list, "after the last row" means just after that row, not the end of everything.
+            let before = target ?? rows.last.flatMap { last in
+                model.accounts.firstIndex { $0.id == last.id }.flatMap { i in
+                    model.accounts.indices.contains(i + 1) ? model.accounts[i + 1].id : nil
+                }
+            }
+            model.change { try $0.moveAccount(id, before: before) }
+        }
+    }
 }
 
 /// A text field that saves when you press Return or leave it, and reverts if the save is refused.
