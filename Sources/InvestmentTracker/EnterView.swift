@@ -74,8 +74,8 @@ struct EnterView: View {
                         .help("Copy last month's balance for this account")
                     VStack(alignment: .trailing, spacing: 2) {
                         MoneyField(text: Binding(get: { e.vals[r.id] ?? "" }, set: { e.setValue(r.id, $0) }),
-                                   unset: !e.entered.contains(r.id), invalid: e.errors[r.id] != nil,
-                                   label: "Balance for \(r.account.displayName)")
+                                   label: "Balance for \(r.account.displayName)",
+                                   unset: !e.entered.contains(r.id), invalid: e.errors[r.id] != nil)
                         if let err = e.errors[r.id] { Text(err).font(.caption).foregroundStyle(Theme.bad) }
                     }
                     HStack(spacing: 4) {
@@ -224,29 +224,5 @@ struct NewAccountsCard: View {
             .frame(width: 220)
         }
         .font(.callout)
-    }
-}
-
-/// A right-aligned money box. Red while unset or invalid; tidies to 12,345.67 when you leave it.
-struct MoneyField: View {
-    @Binding var text: String
-    var unset = false
-    var invalid = false
-    var label: String
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        TextField(label, text: $text)
-            .labelsHidden()
-            .multilineTextAlignment(.trailing)
-            .monospacedDigit()
-            .textFieldStyle(.roundedBorder)
-            .frame(width: 150)
-            .foregroundStyle(unset || invalid ? Theme.bad : .primary)
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(unset || invalid ? Theme.bad : .clear))
-            .focused($focused)
-            .onChange(of: focused) { if !focused { let t = Fmt.tidyMoneyInput(text); if t != text { text = t } } }
-            .onSubmit { let t = Fmt.tidyMoneyInput(text); if t != text { text = t } }
-            .accessibilityLabel(label)
     }
 }

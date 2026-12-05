@@ -334,9 +334,7 @@ struct GoalSheet: View {
         SheetFrame(title: goal == nil ? "Add an annual goal" : "Edit the \(String(goal!.year)) goal",
                    action: goal == nil ? "Add Goal" : "Done", error: error, apply: apply) {
             TextField("Year", text: $year, prompt: Text("2027")).monospacedDigit()
-            TextField("Goal at year end", text: $amount, prompt: Text("$1,000,000"))
-                .monospacedDigit()
-                .onSubmit { amount = Fmt.tidyMoneyInput(amount) }
+            MoneyField(text: $amount, label: "Goal at year end", prompt: "$1,000,000", decimals: false, hideLabel: false, width: nil)
         } note: {
             Text("The total balance you want in that year's December snapshot.")
         }
@@ -416,8 +414,7 @@ struct PlanSettings: View {
                 }
                 tile("Standard savings", "Added every year in 12 equal parts, unless a year below says otherwise.") {
                     HStack(spacing: 4) {
-                        TextField("", text: $draft.standard, prompt: Text("$50,000")).frame(width: 110).multilineTextAlignment(.trailing)
-                            .onSubmit { draft.standard = Fmt.money(Fmt.parseCents(draft.standard) ?? 0, decimals: false) }
+                        MoneyField(text: $draft.standard, label: "Standard savings", prompt: "$50,000", decimals: false, width: 110)
                         Text("a year").foregroundStyle(.secondary)
                     }
                 }
@@ -537,16 +534,14 @@ struct PlanYearSheet: View {
         SheetFrame(title: isNew ? "Add a year to the plan" : "Edit \(String(year.year))",
                    action: isNew ? "Add Year" : "Done", error: error, apply: apply) {
             TextField("Year", text: $yearText, prompt: Text("2027")).monospacedDigit()
-            TextField("Saved over the year", text: $regular, prompt: Text("$50,000"))
-                .monospacedDigit()
-                .onSubmit { regular = Fmt.money(Fmt.parseCents(regular) ?? 0, decimals: false) }
+            MoneyField(text: $regular, label: "Saved over the year", prompt: "$50,000", decimals: false, hideLabel: false, width: nil)
             Section("Lump sum (optional)") {
                 Picker("Type", selection: $takeOut) {
                     Text("Add").tag(false)
                     Text("Take out").tag(true)
                 }
                 .pickerStyle(.segmented)
-                TextField("Amount", text: $lump, prompt: Text("$0")).monospacedDigit()
+                MoneyField(text: $lump, label: "Amount", prompt: "$0", decimals: false, hideLabel: false, width: nil)
                 Picker("Month", selection: $month) {
                     ForEach(1...12, id: \.self) { Text(Self.months[$0 - 1]).tag($0) }
                 }
@@ -585,9 +580,7 @@ struct CaptureSettings: View {
 
     var body: some View {
         Form {
-            TextField("Sun Life sum check tolerance", text: $draft.tolerance)
-                .monospacedDigit()
-                .onSubmit { draft.tolerance = Fmt.tidyMoneyInput(draft.tolerance) }
+            MoneyField(text: $draft.tolerance, label: "Sun Life sum check tolerance", hideLabel: false, width: nil)
             TextField("Ron's name as shown on Aligned", text: $draft.ron)
             TextField("Mel's name as shown on Aligned", text: $draft.mel)
         }

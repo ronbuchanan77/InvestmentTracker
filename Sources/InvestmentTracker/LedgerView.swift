@@ -160,7 +160,7 @@ struct AdjustSheet: View {
             LabeledContent("Current balance", value: Fmt.money(row.balanceCents)).monospacedDigit()
             if row.adjusted { LabeledContent("Original value", value: Fmt.money(row.originalCents)).monospacedDigit() }
             LabeledContent("New balance") {
-                MoneyField(text: $text, invalid: error != nil, label: "New balance")
+                MoneyField(text: $text, label: "New balance", invalid: error != nil)
             }
             if let error { Text(error).font(.caption).foregroundStyle(Theme.bad) }
             Text("The original value is kept in the history.").font(.caption).foregroundStyle(.secondary)
