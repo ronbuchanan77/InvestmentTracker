@@ -1,4 +1,4 @@
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 /// Committed balances for one month, with where each number came from.

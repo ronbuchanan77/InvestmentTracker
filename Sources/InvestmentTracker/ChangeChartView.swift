@@ -1,5 +1,5 @@
 import Charts
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 /// Waterfall of net-worth changes: one bar per month for ranges up to a year, one per calendar year beyond that.

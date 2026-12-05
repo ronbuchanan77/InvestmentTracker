@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key><string>Ledger Tracker</string>
-	<key>CFBundleDisplayName</key><string>Ledger Tracker</string>
-	<key>CFBundleIdentifier</key><string>local.ledgertracker.mac</string>
-	<key>CFBundleExecutable</key><string>LedgerTracker</string>
+	<key>CFBundleName</key><string>Investment Tracker</string>
+	<key>CFBundleDisplayName</key><string>Investment Tracker</string>
+	<key>CFBundleIdentifier</key><string>local.investmenttracker.mac</string>
+	<key>CFBundleExecutable</key><string>InvestmentTracker</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>1.0.0</string>

@@ -3,7 +3,7 @@
 // (a username) into an empty sign-in box. It never reads, types or stores passwords, codes, cookies or tokens:
 // the web view uses a non-persistent data store that is discarded when the window closes.
 import AppKit
-import LedgerCore
+import InvestmentTrackerCore
 import Observation
 import WebKit
 

@@ -1,7 +1,7 @@
 // Port of the web app's server/test/capture.test.mjs. Same fixtures, same expected values.
 import Foundation
 import Testing
-@testable import LedgerCore
+@testable import InvestmentTrackerCore
 
 private let NAMES: HolderNames = [("Ron", "RONALD BUCHANAN"), ("Mel", "MELANIE BUCHANAN")]
 private func fresh() throws -> LedgerService { try LedgerService(path: ":memory:") }

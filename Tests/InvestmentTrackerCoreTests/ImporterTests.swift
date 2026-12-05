@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import LedgerCore
+@testable import InvestmentTrackerCore
 
 private func tempDir() throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent("ledger-tests-\(UUID().uuidString)")
@@ -53,18 +53,18 @@ private func tempDir() throws -> URL {
 }
 
 /// Parity check against the real web app. Runs only when both variables are set:
-///   LEDGER_PARITY_SOURCE   = path to the web app's ledger.db (opened read-only)
-///   LEDGER_PARITY_EXPECTED = JSON saved from the web app's GET /api/series
-@Test(.enabled(if: ProcessInfo.processInfo.environment["LEDGER_PARITY_SOURCE"] != nil))
+///   INVESTMENT_TRACKER_PARITY_SOURCE   = path to the web app's ledger.db (opened read-only)
+///   INVESTMENT_TRACKER_PARITY_EXPECTED = JSON saved from the web app's GET /api/series
+@Test(.enabled(if: ProcessInfo.processInfo.environment["INVESTMENT_TRACKER_PARITY_SOURCE"] != nil))
 func seriesMatchesTheWebApp() throws {
     let env = ProcessInfo.processInfo.environment
     let dir = try tempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
     let dst = dir.appendingPathComponent("ledger.db")
-    let report = try Importer.copyLedger(from: URL(fileURLWithPath: env["LEDGER_PARITY_SOURCE"]!), to: dst)
+    let report = try Importer.copyLedger(from: URL(fileURLWithPath: env["INVESTMENT_TRACKER_PARITY_SOURCE"]!), to: dst)
     #expect(report.ok)
     let mine = try LedgerService(path: dst.path).buildSeries()
-    let web = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: env["LEDGER_PARITY_EXPECTED"]!))) as! [[String: Any]]
+    let web = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: env["INVESTMENT_TRACKER_PARITY_EXPECTED"]!))) as! [[String: Any]]
     #expect(mine.count == web.count)
     func cents(_ d: Any?) -> [String: Int64] {
         ((d as? [String: Any]) ?? [:]).mapValues { ($0 as! NSNumber).int64Value }

@@ -1,5 +1,5 @@
 import AppKit
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 /// One page for the month: three portal captures at the top, every account's balance below.

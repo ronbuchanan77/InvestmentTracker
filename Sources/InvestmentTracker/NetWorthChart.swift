@@ -1,5 +1,5 @@
 import Charts
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 /// Line chart of net worth over time, optionally split by owner / institution / tax bucket.

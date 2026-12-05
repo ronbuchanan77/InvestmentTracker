@@ -352,7 +352,7 @@ public func diagnosticsReport(log: [String], payload: PagePayload?, parsed: Pars
         parsedText = clean("institution: \(p.institution.rawValue)\nrowCount: \(p.rows.count)\nchecksum: \(c)\nwarnings:\n" + p.warnings.map { "  - \($0)" }.joined(separator: "\n"))
     }
     let lines: [String] = [
-        "Ledger Tracker capture diagnostics (sanitized: digits replaced with 0, names replaced with NAME_*)",
+        "Investment Tracker capture diagnostics (sanitized: digits replaced with 0, names replaced with NAME_*)",
         "Generated: \(String(isoNow(date).prefix(10)))",
         "", "== Session log ==",
     ] + log.map(clean) + [

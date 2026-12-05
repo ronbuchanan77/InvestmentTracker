@@ -1,5 +1,5 @@
 import Foundation
-import LedgerCore
+import InvestmentTrackerCore
 import Observation
 
 /// The Enter balances page's working state. Lives on AppModel so typing and captures survive switching pages,

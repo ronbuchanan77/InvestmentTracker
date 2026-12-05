@@ -1,7 +1,7 @@
 // Port of the web app's server/test/ledger.test.mjs. Same cases, same expected numbers.
 import Foundation
 import Testing
-@testable import LedgerCore
+@testable import InvestmentTrackerCore
 
 private func fresh() throws -> LedgerService { try LedgerService(path: ":memory:") }
 private func count(_ L: LedgerService, _ table: String) throws -> Int64 {

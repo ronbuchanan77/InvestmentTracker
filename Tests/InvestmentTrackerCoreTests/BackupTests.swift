@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import LedgerCore
+@testable import InvestmentTrackerCore
 
 private func tempDir() throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent("ledger-backup-\(UUID().uuidString)")
@@ -56,13 +56,13 @@ private func tempDir() throws -> URL {
     #expect(try r.ledger.buildSeries().map(\.month) == ["2025-01"])
 }
 
-/// Restores a backup made by the web app into a throwaway Mac ledger. Runs only when LEDGER_RESTORE_SAMPLE names a
+/// Restores a backup made by the web app into a throwaway Mac ledger. Runs only when INVESTMENT_TRACKER_RESTORE_SAMPLE names a
 /// web app backup file (it is copied first, never opened in place).
-@Test(.enabled(if: ProcessInfo.processInfo.environment["LEDGER_RESTORE_SAMPLE"] != nil))
+@Test(.enabled(if: ProcessInfo.processInfo.environment["INVESTMENT_TRACKER_RESTORE_SAMPLE"] != nil))
 func restoresAWebAppBackup() throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
     let sample = dir.appendingPathComponent("sample.db")
-    try FileManager.default.copyItem(at: URL(fileURLWithPath: ProcessInfo.processInfo.environment["LEDGER_RESTORE_SAMPLE"]!), to: sample)
+    try FileManager.default.copyItem(at: URL(fileURLWithPath: ProcessInfo.processInfo.environment["INVESTMENT_TRACKER_RESTORE_SAMPLE"]!), to: sample)
     let live = try LedgerService(path: dir.appendingPathComponent("ledger.db").path)
     let r = try Backup.restore(from: sample, replacing: live, backupsDir: dir.appendingPathComponent("backups"))
     let s = try r.ledger.buildSeries()

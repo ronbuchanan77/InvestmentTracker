@@ -1,4 +1,4 @@
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 /// The dashboard's chart tabs. Add a case here to add a tab.

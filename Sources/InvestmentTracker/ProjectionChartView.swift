@@ -1,5 +1,5 @@
 import Charts
-import LedgerCore
+import InvestmentTrackerCore
 import SwiftUI
 
 /// The Projection tab: the last three years of actual balances, then two projections side by side. The savings

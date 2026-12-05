@@ -1,4 +1,4 @@
-# Ledger Tracker for Mac — build plan
+# Investment Tracker for Mac — build plan
 
 A native macOS rewrite of the web app in `~/Applications/ledger-tracker`. The web app is left exactly as it is:
 nothing in that folder is edited, and the Mac app never writes to its `data/ledger.db`.
@@ -7,15 +7,15 @@ nothing in that folder is edited, and the Mac app never writes to its `data/ledg
 
 | Question | Decision |
 |---|---|
-| Where | New project: `~/Applications/ledger-tracker-mac` (sibling of the web app) |
-| Data | Copy once. First launch copies `ledger-tracker/data/ledger.db` (via SQLite backup API, so WAL is included) into `~/Library/Application Support/LedgerTracker/ledger.db`. The original is opened read-only for the copy and never touched again. |
+| Where | New project: `~/Applications/investment-tracker-mac` (sibling of the web app) |
+| Data | Copy once. First launch copies `ledger-tracker/data/ledger.db` (via SQLite backup API, so WAL is included) into `~/Library/Application Support/InvestmentTracker/ledger.db`. The original is opened read-only for the copy and never touched again. |
 | Capture | In-app browser: a WKWebView window replaces Playwright + Chrome. You sign in and do MFA yourself; the app reads balances from the page. |
 | Scope | Full parity with the web app (v0.2) before you switch over, capture included. Built in phases below, each one usable. |
 | Look | Standard Mac app: sidebar, toolbar, native tables, menus, keyboard shortcuts, light/dark following the system. |
 
 ## Technology
 - **SwiftUI** app, macOS 26 target (your Mac runs 26.6, Xcode 27.2 is installed). Not sandboxed for the App Store; ad-hoc signed to run on this Mac.
-- **Swift Package, no Xcode project file.** `Package.swift` holds the `LedgerCore` library, the `LedgerTracker` app and the tests; `scripts/build-app.sh` wraps the app into `build/Ledger Tracker.app`. Xcode can open `Package.swift` directly.
+- **Swift Package, no Xcode project file.** `Package.swift` holds the `InvestmentTrackerCore` library, the `InvestmentTracker` app and the tests; `scripts/build-app.sh` wraps the app into `build/Investment Tracker.app`. Xcode can open `Package.swift` directly.
 - **SQLite that ships with macOS**, through a ~200-line wrapper shaped like the web app's `db.js` (run / get / all / tx). Chosen over GRDB during Phase 1: no third-party packages, and `ledger.js` ports across almost line for line. Same schema as the web app, unchanged, so a backup file from either app restores into the other.
 - **Swift Charts** for the net worth chart (replaces Recharts).
 - **WebKit (WKWebView)** for portal capture, with a non-persistent data store: no cookies or sessions saved to disk, same promise as today.
@@ -24,13 +24,13 @@ nothing in that folder is edited, and the Mac app never writes to its `data/ledg
 
 ## Architecture
 ```
-LedgerTracker/
-  App/            LedgerTrackerApp, main window, menu commands
+InvestmentTracker/
+  App/            InvestmentTrackerApp, main window, menu commands
   Data/           Database (GRDB), Schema, first-run importer
   Ledger/         LedgerService: port of server/ledger.js (months, save, adjust, delete, audit, series)
   Capture/        Parsers (Sun Life, Aligned, sanitize), Staging (evaluate), PortalWindow (WKWebView), Watcher
   Views/          Dashboard, EnterBalances, Ledger, Accounts, Capture, BackupRestore, Settings
-LedgerTrackerTests/  ports of server/test/ledger.test.mjs and capture.test.mjs (34 tests)
+InvestmentTrackerTests/  ports of server/test/ledger.test.mjs and capture.test.mjs (34 tests)
 ```
 The web app's logic lives in ~1,000 lines (`ledger.js`, `parsers.js`, `staging.js`, `runner.js`); each becomes one Swift
 type with the same function names, so the two can be compared side by side. Its tests are ported first and must pass
@@ -53,7 +53,7 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 - **Done when:** the Mac app shows the same numbers as the web app for any month.
 
 ### 3. Editing
-- **✅ Built 2026-12-04.** Plus account reordering (up/down) and ⌘N for Enter balances. Run against a scratch copy with `open -n --env LEDGER_DATA_DIR=<folder> "build/Ledger Tracker.app"`.
+- **✅ Built 2026-12-04.** Plus account reordering (up/down) and ⌘N for Enter balances. Run against a scratch copy with `open -n --env INVESTMENT_TRACKER_DATA_DIR=<folder> "build/Investment Tracker.app"`.
 - Enter balances: month picker, fill blanks from last month, save (one transaction, audited).
 - Ledger: inline adjust with confirmation (keeps original value), delete a balance.
 - Accounts: alias, owner, tax bucket, active, sort order, add account.
@@ -84,7 +84,7 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 ### 6. Polish and switch-over
 - **✅ Built 2026-12-04.** Edit ▸ Find Account (⌘F) searches the Accounts page; View ▸ ⌘1–⌘5 jump between pages; the
   last page and the window size are remembered; app icon (`scripts/make-icon.sh`); `scripts/install.sh` installs
-  `/Applications/Ledger Tracker.app` (v1.0.0). File ▸ Copy Again from Web App… replaces the ledger with a fresh, checked
+  `/Applications/Investment Tracker.app` (v1.0.0). File ▸ Copy Again from Web App… replaces the ledger with a fresh, checked
   copy (safety copy first). Fixed: a read-only open of the web app's ledger failed while the web app was closed.
   Final check on 2026-12-04: the Mac ledger and the web app's match month for month (276 months, Dec 2026 included).
 - Menus and shortcuts (⌘N enter month, ⌘B back up, ⌘F find account), app icon, window state restore.
