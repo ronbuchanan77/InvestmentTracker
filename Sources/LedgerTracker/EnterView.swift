@@ -30,6 +30,7 @@ struct EnterView: View {
             Button { e.load(Fmt.addMonths(e.month, -1)) } label: { Image(systemName: "chevron.left") }.help("Previous month")
             Text(Fmt.monthLabel(e.month)).font(.title2.weight(.semibold)).frame(minWidth: 110)
             Button { e.load(Fmt.addMonths(e.month, 1)) } label: { Image(systemName: "chevron.right") }.help("Next month")
+                .disabled(e.month >= Fmt.currentMonth())
             Button("Current") { e.load(Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
         }
     }
