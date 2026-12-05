@@ -30,15 +30,9 @@ struct ProjectionChartView: View {
 
     @ViewBuilder
     private func content(_ p: Projection, history: [SeriesPoint]) -> some View {
-        let endLabel = Fmt.monthLabel(p.months.last!)
-        let trendLeads = p.finalTrend >= p.finalPlan
-        let gap = abs(p.finalTrend - p.finalPlan)
-
         HStack(alignment: .firstTextBaseline) {
             Text("Where you could be in \(plan.horizonYears) \(plan.horizonYears == 1 ? "year" : "years")").font(.title3.weight(.semibold))
             Spacer()
-            Text("Ahead by \(endLabel): \(Text(trendLeads ? Line.trend.rawValue : Line.plan.rawValue).foregroundStyle(trendLeads ? Line.trend.color : Line.plan.color).bold()), by \(Fmt.money(gap, decimals: false))")
-                .foregroundStyle(.secondary)
         }
         .font(.callout)
 

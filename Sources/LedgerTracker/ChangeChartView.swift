@@ -30,9 +30,6 @@ struct ChangeChartView: View {
             Text("Net over this range: \(Text(netText).foregroundStyle(Theme.change(net)).bold())").foregroundStyle(.secondary)
         }
         .font(.callout)
-        Text(yearly ? "Each bar runs from the last snapshot of the previous year to the last snapshot of that year."
-                    : "Each bar runs from the previous month-end snapshot to that month’s.")
-            .font(.caption).foregroundStyle(.secondary)
 
         Chart {
             ForEach(steps) { s in
