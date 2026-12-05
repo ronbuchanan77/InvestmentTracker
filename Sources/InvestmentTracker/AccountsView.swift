@@ -40,13 +40,13 @@ struct AccountsView: View {
                     }
                     .opacity(a.active ? 1 : 0.55)
                 }
-                .width(min: 170, ideal: 220)
+                .width(min: 140, ideal: 220)
                 TableColumn("Alias") { a in
                     CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(a.name)") { v in
                         model.change { try $0.updateAccount(a.id, AccountPatch(alias: v)) }
                     }
                 }
-                .width(min: 120, ideal: 170)
+                .width(min: 90, ideal: 170)
                 TableColumn("Owner") { a in
                     Picker("Owner of \(a.name)", selection: Binding(get: { a.owner }, set: { o in
                         model.change { try $0.updateAccount(a.id, AccountPatch(owner: o)) }
