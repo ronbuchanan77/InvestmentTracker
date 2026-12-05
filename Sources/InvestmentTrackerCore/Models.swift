@@ -4,6 +4,17 @@ import Foundation
 public let OWNERS = ["Ron", "Mel", "Joint"]
 public let SOURCES = ["manual", "scrape", "adjustment"]
 
+/// Display text for a stored source value. The stored values stay as they are (existing data depends on them);
+/// the labels describe what already happened, so they are past tense where it applies (#6).
+public func sourceLabel(_ source: String) -> String {
+    switch source {
+    case "manual": return "Manual"
+    case "scrape": return "Scraped"
+    case "adjustment": return "Adjusted"
+    default: return source
+    }
+}
+
 /// A user-facing error (the web app's HttpError). `status` keeps the same meaning: 400 bad input, 404 missing, 409 conflict.
 public struct LedgerError: Error, LocalizedError, Equatable {
     public let status: Int

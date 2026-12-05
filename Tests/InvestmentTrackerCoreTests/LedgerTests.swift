@@ -143,6 +143,11 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
     #expect(by["SUNLIFE-DCPP"]?.source == "scrape")
     #expect(by["SUNLIFE-RRSP"]?.source == "adjustment")
     #expect(by["SUNLIFE-RRSP"]?.originalCents == 700)
+    // Stored values stay as they are; only the display labels are past tense (#6).
+    #expect(by["SUNLIFE-DCPP"]?.source.map(sourceLabel) == "Scraped")
+    #expect(sourceLabel("manual") == "Manual")
+    #expect(sourceLabel("adjustment") == "Adjusted")
+    #expect(sourceLabel("unknown") == "unknown")
     // A bad captured item undoes the typed one too.
     expectError("Unknown account") {
         try L.saveMonth("2026-12", manual: [BalanceEntry(accountId: "CASH-FOR-INVESTING", cents: 1)],

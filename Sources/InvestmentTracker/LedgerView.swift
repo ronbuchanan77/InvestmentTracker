@@ -110,7 +110,7 @@ struct LedgerView: View {
                 if r.adjusted {
                     Badge("Adjusted", warn: true).help("Original value \(Fmt.money(r.originalCents))")
                 } else if let s = r.source {
-                    Badge(s)
+                    Badge(sourceLabel(s))
                 }
             }
             .width(80)
@@ -206,7 +206,7 @@ struct HistoryView: View {
             if entries.isEmpty { Text("No history recorded.").foregroundStyle(.secondary) }
             ForEach(Array(entries.enumerated()), id: \.offset) { _, a in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Text("\(a.action) · \(a.source ?? "—") · ").bold())\(Text(when(a.at)).foregroundStyle(.secondary))")
+                    Text("\(Text("\(a.action) · \(a.source.map(sourceLabel) ?? "—") · ").bold())\(Text(when(a.at)).foregroundStyle(.secondary))")
                     Text((a.oldCents.map { Fmt.money($0) + " → " } ?? "") + (a.newCents.map { Fmt.money($0) } ?? "removed"))
                         .foregroundStyle(.secondary).monospacedDigit()
                 }
