@@ -95,7 +95,7 @@ final class AppModel {
             }
             ledger = try LedgerService(path: file.path)
             try reload()
-            if let last = series.last?.month { ledgerMonth = last }
+            ledgerMonth = Fmt.currentMonth() // the ledger opens on this month (#5)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -170,7 +170,7 @@ final class AppModel {
             importReport = nil
             settingsDraft = nil // the restored ledger has its own settings
             try reload()
-            if let last = series.last?.month { ledgerMonth = last }
+            ledgerMonth = Fmt.currentMonth() // the ledger opens on this month (#5)
             portal.stop()
             enter.load(enter.month) // the Enter page was showing the old ledger's month
             return r.safetyCopy

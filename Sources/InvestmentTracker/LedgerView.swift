@@ -10,28 +10,7 @@ struct LedgerView: View {
     @State private var deleting: MonthRow?
 
     var body: some View {
-        @Bindable var model = model
-        HStack(spacing: 0) {
-            List(selection: Binding(get: { model.ledgerMonth }, set: { if let m = $0 { model.ledgerMonth = m } })) {
-                ForEach(model.series.reversed()) { p in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(Fmt.monthLabel(p.month))
-                            Text(Fmt.money(p.totalCents, decimals: false)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                        }
-                        Spacer()
-                        if p.incomplete {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
-                                .help("\(p.missing.count) account(s) missing")
-                        }
-                    }
-                    .tag(p.month)
-                }
-            }
-            .frame(width: 185)
-            Divider()
-            detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+        detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Ledger")
         .task(id: "\(model.ledgerMonth)|\(model.revision)") { data = model.month(model.ledgerMonth) }
         .sheet(item: $adjusting) { r in AdjustSheet(month: model.ledgerMonth, row: r) }
@@ -56,7 +35,8 @@ struct LedgerView: View {
                 Text(Fmt.monthLabel(model.ledgerMonth)).font(.title2.weight(.semibold))
                 Text("Snapshot date \(data?.snapshotDate ?? "—")").foregroundStyle(.secondary)
                 Spacer()
-                Button("Enter balances") { model.section = .enter }
+                monthSelector
+                Button("Enter balances") { model.section = .enter }.padding(.leading, 8)
             }
             Text("Click an amount to adjust it. Click the clock to see where a number came from.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -75,6 +55,30 @@ struct LedgerView: View {
             }
         }
         .padding(16)
+    }
+
+    /// Year + month pickers and a Current button (#5). Offers every month from the first recorded one to today.
+    private var monthSelector: some View {
+        let range = LedgerMonths(recorded: model.series.map(\.month), current: Fmt.currentMonth())
+        let year = LedgerMonths.year(model.ledgerMonth)
+        let mo = LedgerMonths.monthNumber(model.ledgerMonth)
+        return HStack(spacing: 6) {
+            Picker("Year", selection: Binding(get: { year }, set: { model.ledgerMonth = range.selecting(year: $0, from: model.ledgerMonth) })) {
+                ForEach(range.years, id: \.self) { Text(String($0)).tag($0) }
+            }
+            .labelsHidden().fixedSize()
+            .accessibilityLabel("Year")
+            Picker("Month", selection: Binding(get: { mo }, set: { model.ledgerMonth = LedgerMonths.make(year, $0) })) {
+                ForEach(range.months(in: year), id: \.self) { m in
+                    Text(Fmt.monthLabel(LedgerMonths.make(year, m)).prefix(3)).tag(m)
+                }
+            }
+            .labelsHidden().fixedSize()
+            .accessibilityLabel("Month")
+            Button("Current") { model.ledgerMonth = range.current }
+                .disabled(model.ledgerMonth == range.current)
+                .help("Show this month")
+        }
     }
 
     private func table(_ data: MonthData) -> some View {
