@@ -128,7 +128,7 @@ struct DashboardView: View {
                 case .met: "met by"; case .missed: "missed by"
                 case .ahead: "ahead of the goal line by"; default: "behind the goal line by"
                 }
-                Text("· \(label) \(Fmt.money(abs(d), decimals: false))").foregroundStyle(Theme.change(d))
+                Text("\(label) \(Fmt.money(abs(d), decimals: false))").foregroundStyle(Theme.change(d))
             }
         }
         .font(.callout).monospacedDigit()
