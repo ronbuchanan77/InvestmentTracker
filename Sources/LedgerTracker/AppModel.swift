@@ -30,7 +30,12 @@ final class AppModel {
     var errorMessage: String?
 
     /// Sidebar selection and the month the Ledger view shows, so other views can jump there.
-    var section: SidebarItem? = .dashboard
+    /// Remembered between launches.
+    var section: SidebarItem? = SidebarItem(rawValue: UserDefaults.standard.string(forKey: "section") ?? "") ?? .dashboard {
+        didSet { UserDefaults.standard.set(section?.rawValue, forKey: "section") }
+    }
+    /// Bumped by Edit ▸ Find Account (⌘F) so the Accounts page focuses its search box.
+    var findAccount = 0
     var ledgerMonth: String = Fmt.currentMonth()
 
     var latest: SeriesPoint? { series.last }
@@ -155,6 +160,8 @@ final class AppModel {
             importReport = nil
             try reload()
             if let last = series.last?.month { ledgerMonth = last }
+            portal.stop()
+            enter.load(enter.month) // the Enter page was showing the old ledger's month
             return r.safetyCopy
         } catch {
             // restore() reopened the previous file if the swap failed; open whatever is there now.
@@ -163,6 +170,40 @@ final class AppModel {
             errorMessage = error.localizedDescription
             return nil
         }
+    }
+
+    func findAccountCommand() {
+        section = .accounts
+        findAccount += 1
+    }
+
+    /// File ▸ Copy Again from Web App…: replaces this ledger with a fresh, checked copy of the web app's ledger
+    /// (read-only there). A safety copy of the current ledger is saved first, as with a restore.
+    func recopyFromWebApp() {
+        let src = LedgerLocation.webAppLedgerFile
+        guard ledger != nil else { return }
+        guard FileManager.default.fileExists(atPath: src.path) else {
+            errorMessage = "The web app's ledger wasn't found at \(src.path)."; return
+        }
+        let ask = NSAlert()
+        ask.messageText = "Replace this ledger with the web app's latest?"
+        ask.informativeText = "Everything here is replaced by a fresh copy of the web app's ledger, checked month by month. A safety copy of the current ledger is saved first, so this can be undone from Backup & restore. The web app's file is only read."
+        ask.addButton(withTitle: "Copy Again")
+        ask.addButton(withTitle: "Cancel")
+        guard ask.runModal() == .alertFirstButtonReturn else { return }
+
+        let temp = LedgerLocation.backupsDir.appendingPathComponent(".webapp-\(UUID().uuidString).db")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let report: ImportReport
+        do { report = try Importer.copyLedger(from: src, to: temp) }
+        catch { errorMessage = error.localizedDescription; return }
+        guard let safety = restore(from: temp) else { return }
+        importReport = report
+
+        let done = NSAlert()
+        done.messageText = "Copied the web app's ledger"
+        done.informativeText = "\(report.months) months, \(report.accounts) accounts and \(report.balances) balances. Every month's total matches the web app. The previous ledger was saved as \(safety.lastPathComponent)."
+        done.runModal()
     }
 
     func showInLedger(_ month: String) {

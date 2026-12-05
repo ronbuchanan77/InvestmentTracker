@@ -20,6 +20,16 @@ struct LedgerTrackerApp: App {
                 Divider()
                 Button("Back Up…") { model.backUpWithPanel() }.keyboardShortcut("b", modifiers: .command)
                 Button("Restore from Backup…") { model.section = .backup }
+                Button("Copy Again from Web App…") { model.recopyFromWebApp() }
+            }
+            CommandGroup(replacing: .textEditing) {
+                Button("Find Account") { model.findAccountCommand() }.keyboardShortcut("f", modifiers: .command)
+            }
+            CommandGroup(before: .sidebar) {
+                ForEach(Array(SidebarItem.allCases.enumerated()), id: \.element) { i, s in
+                    Button(s.rawValue) { model.section = s }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                }
+                Divider()
             }
         }
 

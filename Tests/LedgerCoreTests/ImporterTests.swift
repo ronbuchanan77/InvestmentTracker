@@ -30,6 +30,28 @@ private func tempDir() throws -> URL {
     #expect(throws: LedgerError.self) { try Importer.copyLedger(from: src, to: dst) }
 }
 
+/// The web app closed: its WAL-mode ledger has no -wal / -shm beside it. A read-only copy must still work
+/// and must not create those files.
+@Test func copyLedgerWorksWhenTheWebAppIsClosed() throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let src = dir.appendingPathComponent("web.db"), dst = dir.appendingPathComponent("mac/ledger.db")
+    do {
+        let L = try LedgerService(path: src.path)
+        try L.saveBalances("2026-10", [BalanceEntry(accountId: "SUNLIFE-RRSP", cents: 100000)])
+        L.db.close()
+    }
+    let fm = FileManager.default
+    // Apple's SQLite keeps an empty -wal after closing; the web app's (Node's) removes both side files.
+    for ext in ["-wal", "-shm"] { try? fm.removeItem(atPath: src.path + ext) }
+    #expect(!fm.fileExists(atPath: src.path + "-wal") && !fm.fileExists(atPath: src.path + "-shm"))
+    let before = try Data(contentsOf: src)
+    let r = try Importer.copyLedger(from: src, to: dst)
+    #expect(r.ok && r.months == 1)
+    #expect(try Data(contentsOf: src) == before)
+    #expect(!fm.fileExists(atPath: src.path + "-wal") && !fm.fileExists(atPath: src.path + "-shm"))
+}
+
 /// Parity check against the real web app. Runs only when both variables are set:
 ///   LEDGER_PARITY_SOURCE   = path to the web app's ledger.db (opened read-only)
 ///   LEDGER_PARITY_EXPECTED = JSON saved from the web app's GET /api/series

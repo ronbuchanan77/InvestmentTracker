@@ -36,10 +36,11 @@ public struct Row: Sendable {
     }
 }
 
-public struct DatabaseError: Error, CustomStringConvertible {
+public struct DatabaseError: LocalizedError, CustomStringConvertible {
     public let code: Int32
     public let message: String
     public var description: String { "SQLite error \(code): \(message)" }
+    public var errorDescription: String? { description }
 }
 
 public final class Database: @unchecked Sendable {
@@ -48,11 +49,21 @@ public final class Database: @unchecked Sendable {
     private var depth = 0
 
     /// Opens (or creates) a database file. Use ":memory:" for tests.
+    ///
+    /// Read-only opens of a WAL-mode file with no `-wal` beside it (its app is closed, so nothing is writing) use
+    /// SQLite's `immutable` mode: a read-only connection may not recreate the `-shm` file WAL reads need, so a plain
+    /// read-only open fails with "unable to open". With a `-wal` present (its app is running), the normal open works.
     public init(path: String, readOnly: Bool = false) throws {
         self.path = path
-        let flags = readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
+        var flags = readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
+        var target = path
+        if readOnly, path != ":memory:", !FileManager.default.fileExists(atPath: path + "-wal") {
+            var c = URLComponents(); c.scheme = "file"; c.path = path
+            c.queryItems = [URLQueryItem(name: "immutable", value: "1")]
+            if let uri = c.string { target = uri; flags |= SQLITE_OPEN_URI }
+        }
         var h: OpaquePointer?
-        let rc = sqlite3_open_v2(path, &h, flags | SQLITE_OPEN_FULLMUTEX, nil)
+        let rc = sqlite3_open_v2(target, &h, flags | SQLITE_OPEN_FULLMUTEX, nil)
         guard rc == SQLITE_OK, let h else {
             let msg = h.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open"
             sqlite3_close(h)

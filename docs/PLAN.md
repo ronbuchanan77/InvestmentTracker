@@ -66,7 +66,7 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 - 30-day reminder banner.
 
 ### 5. Portal capture
-- **🟡 Built 2026-12-04. A real Sun Life capture works (2026-12-04); Aligned · Ron and Aligned · Mel still to try.** Capture lives at the top of Enter balances (as in the web app v0.2):
+- **✅ Done 2026-12-04.** Real Sun Life, Aligned · Ron and Aligned · Mel captures all stage correctly; no parser changes needed. Capture lives at the top of Enter balances (as in the web app v0.2):
   captured balances fill the table, and one Save records typed and captured values together. Checked on test data: the
   page renders, Sun Life and Aligned windows open, the access ID is filled with the password left empty, and Capture Now
   on a sign-in page times out cleanly with a saved page copy and the diagnostics button. Parser tests pass (45 in all).
@@ -82,14 +82,19 @@ against the Swift code, which is how we know the rewrite gives the same answers.
   at the keyboard to sign in; expect a parser tweak or two because WebKit renders pages slightly differently from Chrome.
 
 ### 6. Polish and switch-over
+- **✅ Built 2026-12-04.** Edit ▸ Find Account (⌘F) searches the Accounts page; View ▸ ⌘1–⌘5 jump between pages; the
+  last page and the window size are remembered; app icon (`scripts/make-icon.sh`); `scripts/install.sh` installs
+  `/Applications/Ledger Tracker.app` (v1.0.0). File ▸ Copy Again from Web App… replaces the ledger with a fresh, checked
+  copy (safety copy first). Fixed: a read-only open of the web app's ledger failed while the web app was closed.
+  Final check on 2026-12-04: the Mac ledger and the web app's match month for month (276 months, Dec 2026 included).
 - Menus and shortcuts (⌘N enter month, ⌘B back up, ⌘F find account), app icon, window state restore.
 - Build a `.app` into `/Applications`.
 - Final check: re-copy the web app's latest `ledger.db` (it will have moved on since phase 1), compare totals, and
   from then on use the Mac app. The web app stays installed as a fallback.
 
 ## Risks
-- **Data drift.** After the one-time copy, months entered in the web app don't appear in the Mac app. Mitigation: a
-  "Re-import from web app" command (with a safety backup) until you switch over.
+- **Data drift.** After the one-time copy, months entered in the web app don't appear in the Mac app. Mitigation:
+  File ▸ Copy Again from Web App… (with a safety copy) until you switch over.
 - **Portal pages in WebKit.** Sun Life / Aligned may behave differently in WKWebView than in Chrome (MFA prompts,
   browser checks). Fallback if one refuses: open that portal in a separate window using Safari's user agent, or enter
   that institution's balances by hand.

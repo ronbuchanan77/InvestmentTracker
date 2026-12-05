@@ -7,18 +7,30 @@ let TAX_BUCKETS = ["Registered", "Spousal RRSP", "TFSA", "Non-Registered"]
 struct AccountsView: View {
     @Environment(AppModel.self) private var model
     @State private var registering = false
+    @State private var query = ""
+    @FocusState private var searching: Bool
+
+    /// Accounts matching the search box (name, alias, institution, type, owner, bucket or last four digits).
+    private var shown: [Account] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return model.accounts }
+        return model.accounts.filter { a in
+            [a.name, a.alias ?? "", a.institution, a.accountType, a.owner, a.taxBucket, a.last4 ?? ""]
+                .contains { $0.localizedCaseInsensitiveContains(q) }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Account IDs never change. Aliases, owners, tax buckets, order and the active flag can. Only the last four digits of an account number are shown.")
                 .font(.callout).foregroundStyle(.secondary)
-            Table(model.accounts) {
+            Table(shown) {
                 TableColumn("Order") { a in
                     HStack(spacing: 2) {
                         Button { move(a, up: true) } label: { Image(systemName: "chevron.up") }
-                            .help("Move up").disabled(isFirst(a))
+                            .help("Move up").disabled(!query.isEmpty || isFirst(a))
                         Button { move(a, up: false) } label: { Image(systemName: "chevron.down") }
-                            .help("Move down").disabled(isLast(a))
+                            .help("Move down").disabled(!query.isEmpty || isLast(a))
                     }
                     .buttonStyle(.borderless)
                 }
@@ -66,6 +78,10 @@ struct AccountsView: View {
         }
         .padding(16)
         .navigationTitle("Accounts")
+        .searchable(text: $query, placement: .toolbar, prompt: "Find account")
+        .searchFocused($searching)
+        .onAppear { if model.findAccount > 0 { searching = true } }
+        .onChange(of: model.findAccount) { searching = true }
         .toolbar {
             Button { registering = true } label: { Label("Register Account", systemImage: "plus") }
                 .help("Register an account")
