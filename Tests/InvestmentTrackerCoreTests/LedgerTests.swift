@@ -179,15 +179,26 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
     #expect(try L.captureConfig().toleranceCents == 25) // nothing saved from the rejected call
 }
 
-@Test func moveAccountSwapsWithNeighbourWithinActiveGroup() throws {
+@Test func moveAccountDropsBeforeTargetWithinActiveGroup() throws {
     let L = try fresh()
     let ids = { try L.listAccounts().map(\.id) }
-    #expect(try ids().prefix(2) == ["SUNLIFE-DCPP", "SUNLIFE-DPSP"])
-    try L.moveAccount("SUNLIFE-DPSP", up: true)
+    let start = try ids()
+    #expect(start.prefix(2) == ["SUNLIFE-DCPP", "SUNLIFE-DPSP"])
+    try L.moveAccount("SUNLIFE-DPSP", before: "SUNLIFE-DCPP")
     #expect(try ids().prefix(2) == ["SUNLIFE-DPSP", "SUNLIFE-DCPP"])
-    try L.moveAccount("SUNLIFE-DPSP", up: true) // already first: no change
+    try L.moveAccount("SUNLIFE-DPSP", before: "SUNLIFE-DPSP") // onto itself: no change
     #expect(try ids().first == "SUNLIFE-DPSP")
+    // Dragging the first account several rows down lands it just above the target.
+    try L.moveAccount("SUNLIFE-DPSP", before: start[3])
+    #expect(try ids().prefix(3) == ["SUNLIFE-DCPP", start[2], "SUNLIFE-DPSP"])
+    // nil drops at the very end.
+    try L.moveAccount("SUNLIFE-DCPP", before: nil)
+    #expect(try ids().last == "SUNLIFE-DCPP")
+    // The order is saved as distinct sort orders.
+    #expect(Set(try L.listAccounts().map(\.sortOrder)).count == start.count)
+    // An active account dropped among inactive ones stays at the bottom of the active group.
     try L.updateAccount("CASH-FOR-INVESTING", AccountPatch(active: false))
-    try L.moveAccount("MANULIFE-MEL-RRSP", up: false) // next one is inactive: stays put
+    try L.moveAccount("MANULIFE-MEL-RRSP", before: nil)
     #expect(try ids().suffix(2) == ["MANULIFE-MEL-RRSP", "CASH-FOR-INVESTING"])
+    expectError("Unknown account") { try L.moveAccount("NOPE", before: nil) }
 }
