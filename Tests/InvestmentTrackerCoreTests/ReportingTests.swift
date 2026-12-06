@@ -66,7 +66,10 @@ private func point(_ month: String, _ total: Int64, incomplete: Bool = false) ->
     let p = SeriesPoint(month: "2026-01", totalCents: 3, momCents: nil, momPct: nil,
                         byOwner: ["Joint": 1, "Ron": 1, "Mel": 1], byBucket: ["TFSA": 1, "Registered": 2], byInstitution: [:],
                         accounts: [], missing: [], incomplete: false)
-    #expect(ChartDimension.owner.keys(in: [p]) == ["Ron", "Mel", "Joint"])
+    #expect(ChartDimension.owner.keys(in: [p], ownerOrder: ["Ron", "Mel", "Joint"]) == ["Ron", "Mel", "Joint"])
+    // Owners the order doesn't know (or no order at all) follow alphabetically.
+    #expect(ChartDimension.owner.keys(in: [p], ownerOrder: ["Mel"]) == ["Mel", "Joint", "Ron"])
+    #expect(ChartDimension.owner.keys(in: [p]) == ["Joint", "Mel", "Ron"])
     #expect(ChartDimension.bucket.keys(in: [p]) == ["Registered", "TFSA"])
     #expect(ChartDimension.total.keys(in: [p]) == ["Net worth"])
 }

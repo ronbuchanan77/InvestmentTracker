@@ -13,27 +13,21 @@ struct SettingsDraft: Equatable {
     var standard: String
     var horizon: Int
     var tolerance: String
-    var ron: String
-    var mel: String
 
     /// The values a draft stands for, once checked.
     struct Values: Equatable {
         var goals: [AnnualGoal]
         var plan: SavingsPlan
         var toleranceCents: Int
-        var ron: String
-        var mel: String
     }
 
-    init(goals: [AnnualGoal], plan: SavingsPlan, capture: (toleranceCents: Int, names: [String: String])) {
+    init(goals: [AnnualGoal], plan: SavingsPlan, toleranceCents: Int) {
         self.goals = goals
         planYears = plan.years
         growth = SavingsPlan.percent(plan.yearlyReturn).replacingOccurrences(of: "%", with: "").replacingOccurrences(of: "−", with: "-")
         standard = Fmt.money(plan.standardYearlyCents, decimals: false)
         horizon = plan.horizonYears
-        tolerance = Fmt.money(Int64(capture.toleranceCents))
-        ron = capture.names["Ron"] ?? ""
-        mel = capture.names["Mel"] ?? ""
+        tolerance = Fmt.money(Int64(toleranceCents))
     }
 
     var growthRate: Double? {
@@ -47,9 +41,6 @@ struct SettingsDraft: Equatable {
         if growthRate.map({ !SavingsPlan.returnRange.contains($0) }) ?? true { p.append("Growth rate: enter a number between −50 and 50.") }
         if Fmt.parseCents(standard) == nil { p.append("Standard savings: enter an amount in dollars, like 50,000.") }
         if (Fmt.parseCents(tolerance) ?? .max) > 100_000 { p.append("Sum check tolerance: enter between $0.00 and $1,000.00.") }
-        if ron.trimmingCharacters(in: .whitespaces).isEmpty || mel.trimmingCharacters(in: .whitespaces).isEmpty {
-            p.append("Holder names can't be empty.")
-        }
         return p
     }
 
@@ -57,16 +48,15 @@ struct SettingsDraft: Equatable {
         guard problems.isEmpty, let rate = growthRate, let std = Fmt.parseCents(standard), let tol = Fmt.parseCents(tolerance) else { return nil }
         return Values(goals: goals.sorted { $0.year < $1.year },
                       plan: SavingsPlan(yearlyReturn: rate, standardYearlyCents: std, years: planYears, horizonYears: horizon),
-                      toleranceCents: Int(tol),
-                      ron: ron.trimmingCharacters(in: .whitespaces), mel: mel.trimmingCharacters(in: .whitespaces))
+                      toleranceCents: Int(tol))
     }
 }
 
 extension AppModel {
     /// The Settings page as saved in the ledger.
     var savedSettings: SettingsDraft {
-        let capture = (try? ledger?.captureConfig()) ?? (toleranceCents: 5, names: [:])
-        return SettingsDraft(goals: goals, plan: plan, capture: capture)
+        let tolerance = (try? ledger?.captureConfig().toleranceCents) ?? 5
+        return SettingsDraft(goals: goals, plan: plan, toleranceCents: tolerance)
     }
 
     /// True when the Settings page has edits that differ from what's saved.
@@ -81,7 +71,7 @@ extension AppModel {
         guard let v = d.values else { return d.problems.first }
         guard let ledger else { return nil }
         do {
-            try ledger.saveAllSettings(goals: v.goals, plan: v.plan, toleranceCents: v.toleranceCents, holderRon: v.ron, holderMel: v.mel)
+            try ledger.saveAllSettings(goals: v.goals, plan: v.plan, toleranceCents: v.toleranceCents)
             try reload()
             settingsDraft = nil
             return nil
@@ -108,7 +98,7 @@ struct SettingsView: View {
                     PlanSettings(draft: draft)
                 }
                 SettingsSection(symbol: "globe", tint: Theme.accent, title: "Portal capture",
-                                subtitle: "How captured Sun Life and Aligned pages are checked and matched to owners.") {
+                                subtitle: "How captured Sun Life pages are checked. Owners' names as statements print them are set on the Accounts page's Owners tab.") {
                     CaptureSettings(draft: draft)
                 }
                 Text("Settings are saved in the ledger itself, so they travel with every backup.")
@@ -581,12 +571,10 @@ struct CaptureSettings: View {
     var body: some View {
         Form {
             MoneyField(text: $draft.tolerance, label: "Sun Life sum check tolerance", hideLabel: false, width: nil)
-            TextField("Ron's name as shown on Aligned", text: $draft.ron)
-            TextField("Mel's name as shown on Aligned", text: $draft.mel)
         }
         .formStyle(.columns)
         .frame(maxWidth: 560, alignment: .leading)
-        Text("The tolerance is how far Sun Life's accounts may differ from its page total. Holder names are matched on the Aligned page to assign Ron or Mel, and are redacted from diagnostics files.")
+        Text("How far the plan balances read from a Sun Life portal may differ from the page's own total before the capture is flagged.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

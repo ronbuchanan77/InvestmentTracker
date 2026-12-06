@@ -1,12 +1,18 @@
-// Structure-tolerant parsers for the Sun Life and Aligned portals. A port of the web app's server/capture/parsers.js.
+// Structure-tolerant portal readers: tuned ones for Sun Life and Aligned (a port of the web app's
+// server/capture/parsers.js), and a generic one that finds each account by the text the user gave it.
 // Input: the page's visible text plus its table/grid rows (cell text). Selectors are deliberately avoided: we read
 // rows and visible text, so small layout changes don't break us. Regexes use NSRegularExpression (ICU), whose
 // syntax matches the JavaScript originals for everything used here.
 import Foundation
 
-public enum Institution: String, Sendable, CaseIterable {
-    case sunlife, aligned
-    public var label: String { self == .sunlife ? "Sun Life" : "Aligned" }
+/// Which reader understands a portal's pages. Chosen from the portal's web address.
+public enum PortalReader: String, Sendable, CaseIterable {
+    case sunlife, aligned, generic
+    public var label: String {
+        switch self { case .sunlife: "Sun Life"; case .aligned: "Aligned"; case .generic: "Generic" }
+    }
+    /// The tuned reader for a Sun Life or Aligned portal address; the generic reader for anything else.
+    public static func forURL(_ url: String?) -> PortalReader { url.flatMap { detectReader($0) } ?? .generic }
 }
 
 /// What the page reader collects: visible text and table rows from every frame.
@@ -29,6 +35,10 @@ public struct ParsedRow: Sendable, Equatable {
     public var number: String? = nil
     public var last4: String? = nil
     public var type: String? = nil
+    /// For the tuned readers: what identifies the account on the page (Sun Life's plan code, Aligned's account
+    /// number), matched against each account's match text. nil for the generic reader, whose accountId is already
+    /// the ledger's account.
+    public var match: String? = nil
 }
 
 public struct Checksum: Sendable, Equatable {
@@ -39,18 +49,59 @@ public struct Checksum: Sendable, Equatable {
 }
 
 public struct ParseResult: Sendable, Equatable {
-    public let institution: Institution
+    public let reader: PortalReader
     public let rows: [ParsedRow]
     public let checksum: Checksum?
     public let informationalTotalCents: Int64?
     public var skippedResp = 0
     public let warnings: [String]
+    /// Generic reader: accounts it looked for and didn't find. Automatic capture waits until this is 0.
+    public var notFound = 0
 }
 
-/// Holder names in a fixed order (Ron first, then Mel), as the web app's object iteration has it.
+/// Owners' names as statements print them, in owner order: (owner, full name).
 public typealias HolderNames = [(owner: String, name: String)]
-public func holderNames(_ dict: [String: String]) -> HolderNames {
-    OWNERS.compactMap { o in dict[o].map { (o, $0) } }
+
+// ---------- matching accounts by their match text ----------
+
+/// A match text reduced to letters and digits, upper-cased: "(DCPP)" → "DCPP", "123-456 7890" → "1234567890".
+public func matchKey(_ text: String) -> String {
+    String(text.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) })
+}
+
+/// True when a tuned reader's identifier (a plan code or a full account number) is this match text: the same
+/// letters and digits, or, for a number, ending in the match text's four or more digits ("7890" matches 1234567890).
+public func identifierMatches(_ identifier: String, _ matchText: String) -> Bool {
+    let id = matchKey(identifier), m = matchKey(matchText)
+    guard !m.isEmpty else { return false }
+    if id == m { return true }
+    return m.count >= 4 && m.allSatisfy(\.isNumber) && id.allSatisfy(\.isNumber) && id.hasSuffix(m)
+}
+
+/// True when two match keys (see `matchKey`) could find the same text: equal, or both numbers with one ending the other.
+public func matchTextsClash(_ a: String, _ b: String) -> Bool {
+    if a == b { return true }
+    guard !a.isEmpty, !b.isEmpty, a.allSatisfy(\.isNumber), b.allSatisfy(\.isNumber) else { return false }
+    return a.hasSuffix(b) || b.hasSuffix(a)
+}
+
+/// How a match text is found in page text. Numbers may be written with spaces, dashes or dots between digits,
+/// may be masked in front ("****1234" finds "xxxx1234" and "…1234"), may be just the end of the number shown, and
+/// are never read out of a dollar amount.
+/// Anything else is found case-insensitively, with any run of spaces between its words.
+func matchPattern(_ text: String) -> NSRegularExpression? {
+    let t = norm(text)
+    guard !t.isEmpty else { return nil }
+    let core = t.drop { "*•·xX.… ".contains($0) }
+    if !core.isEmpty, core.allSatisfy({ $0.isNumber || " -.".contains($0) }) {
+        let digits = core.filter(\.isNumber).map { String($0) }
+        guard !digits.isEmpty else { return nil }
+        // Leading digits are allowed (typing the last four finds the full number), but never inside an amount:
+        // not just after "$", "," or ".", and not followed by more digits or by decimals.
+        return rx(#"(?<![0-9$,.])[0-9]*"# + digits.joined(separator: #"[\s\-.]?"#) + #"(?![0-9]|[.,][0-9])"#)
+    }
+    let words = t.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
+    return rx(words.joined(separator: #"\s+"#), ci: true)
 }
 
 // ---------- regex helpers ----------
@@ -187,7 +238,8 @@ public func parseSunLife(_ payload: PagePayload, toleranceCents: Int = 5) -> Par
     for code in SUNLIFE_CODES {
         guard let c = found[code] else { warnings.append("Sun Life plan \(code) was not found on the page."); continue }
         if c < 0 { warnings.append("Sun Life plan \(code) shows a negative amount; check it.") }
-        rows.append(ParsedRow(key: "SUNLIFE-\(code)", accountId: "SUNLIFE-\(code)", name: "Sun Life \(code)", owner: "Ron", cents: c))
+        rows.append(ParsedRow(key: "SUNLIFE-\(code)", accountId: "SUNLIFE-\(code)", name: "Sun Life \(code)", owner: nil, cents: c,
+                              type: code, match: code))
     }
     let sum = rows.reduce(Int64(0)) { $0 + $1.cents }
     let checksum: Checksum
@@ -199,7 +251,7 @@ public func parseSunLife(_ payload: PagePayload, toleranceCents: Int = 5) -> Par
         warnings.append("The \"Total balance\" figure was not found, so the sum check could not run.")
         checksum = Checksum(ok: nil, sumCents: sum, totalCents: nil, diffCents: nil)
     }
-    return ParseResult(institution: .sunlife, rows: rows, checksum: checksum, informationalTotalCents: reportedTotal, warnings: warnings)
+    return ParseResult(reader: .sunlife, rows: rows, checksum: checksum, informationalTotalCents: reportedTotal, warnings: warnings)
 }
 
 // ---------- Aligned ----------
@@ -218,7 +270,7 @@ public func alignedType(_ text: String) -> String? {
 
 public func bucketForType(_ type: String?) -> String {
     switch type {
-    case "RRSP", "LIRA": "Registered"
+    case "RRSP", "LIRA", "DCPP", "DPSP": "Registered"
     case "Spousal RRSP": "Spousal RRSP"
     case "TFSA": "TFSA"
     default: "Non-Registered"
@@ -283,7 +335,7 @@ public func parseAligned(_ payload: PagePayload, names: HolderNames) -> ParseRes
                 continue
             }
             byNumber[number] = ParsedRow(key: "ALIGNED-\(number)", accountId: "ALIGNED-\(number)", name: "\(type ?? "Account") ····\(last4)",
-                                         owner: rowHolder, cents: cents, number: number, last4: last4, type: type)
+                                         owner: rowHolder, cents: cents, number: number, last4: last4, type: type, match: number)
             order.append(number)
         }
     }
@@ -309,32 +361,93 @@ public func parseAligned(_ payload: PagePayload, names: HolderNames) -> ParseRes
             warnings.append("The accounts add up to \(Fmt.money(sum)) but the page total is \(Fmt.money(total)); check each balance.")
         }
     }
-    return ParseResult(institution: .aligned, rows: rows, checksum: nil, informationalTotalCents: informationalTotal,
+    return ParseResult(reader: .aligned, rows: rows, checksum: nil, informationalTotalCents: informationalTotal,
                        skippedResp: skippedResp, warnings: warnings)
 }
 
-public func detectInstitution(_ url: String, _ title: String = "") -> Institution? {
+/// The tuned reader a page or portal address belongs to, if any.
+public func detectReader(_ url: String, _ title: String = "") -> PortalReader? {
     let s = "\(url) \(title)"
     if rx("sunlife|sunnet", ci: true).test(s) { return .sunlife }
     if rx("aligned", ci: true).test(s) { return .aligned }
     return nil
 }
 
+// ---------- generic ----------
+
+/// An account the generic reader looks for.
+public struct ReadableAccount: Sendable {
+    public let id: String
+    public let name: String
+    public let owner: String
+    public let matchText: String
+    public init(id: String, name: String, owner: String, matchText: String) {
+        self.id = id; self.name = name; self.owner = owner; self.matchText = matchText
+    }
+}
+
+/// Reads any portal page: finds each account's match text, then takes the balance from that table row (its balance
+/// column if a header names one, else the row's last amount) or, in plain text, the line's last amount, or else the
+/// first amount on the next three lines before another account or a total. Accounts not found get a warning.
+public func parseGeneric(_ payload: PagePayload, accounts: [ReadableAccount]) -> ParseResult {
+    var warnings: [String] = []
+    var rows: [ParsedRow] = []
+    var notFound = 0
+    let patterns = accounts.map { matchPattern($0.matchText) }
+    let table = cleanRows(payload), lines = lineRows(payload)
+    let totalRe = rx(#"\btotal\b"#, ci: true)
+
+    func isOther(_ text: String, _ k: Int) -> Bool {
+        patterns.enumerated().contains { j, p in j != k && p.map { $0.test(text) && !(patterns[k]?.test(text) ?? false) } ?? false }
+    }
+
+    for (k, a) in accounts.enumerated() {
+        guard let re = patterns[k] else { continue }
+        var cents: Int64? = nil
+        for i in table.indices where re.test(table[i].joined(separator: " ")) {
+            if let c = pickAmount(table, i) { cents = c; break }
+        }
+        if cents == nil {
+            for i in lines.indices where re.test(lines[i][0]) {
+                if let c = parseAmounts(lines[i][0]).last?.cents { cents = c; break }
+                var j = i + 1
+                while j < lines.count && j <= i + 3 {
+                    let t = lines[j][0]
+                    if isOther(t, k) || totalRe.test(t) { break }
+                    if let c = parseAmounts(t).first?.cents { cents = c; break }
+                    j += 1
+                }
+                if cents != nil { break }
+            }
+        }
+        guard let cents else { warnings.append("\(a.name) (\(a.owner)) was not found on the page."); notFound += 1; continue }
+        if cents < 0 { warnings.append("\(a.name) shows a negative amount; check it.") }
+        rows.append(ParsedRow(key: a.id, accountId: a.id, name: a.name, owner: a.owner, cents: cents))
+    }
+    if accounts.isEmpty { warnings.append("No accounts at this institution have text to find on the portal page.") }
+    return ParseResult(reader: .generic, rows: rows, checksum: nil, informationalTotalCents: nil, warnings: warnings, notFound: notFound)
+}
+
 // ---------- diagnostics sanitizer (REQ-18) ----------
 
-/// Names → NAME_RON / NAME_MEL, then every digit → 0. Full names are masked first so a shared surname stays
+/// Names → NAME_<OWNER> (e.g. NAME_RON), then every digit → 0. Full names are masked first so a shared surname stays
 /// attached to the right owner.
 public func sanitize(_ text: String, names: HolderNames) -> String {
     var out = text
     for (owner, nm) in names {
-        if let re = nameRegex(nm) { out = re.replaceAll(out, with: "NAME_\(owner.uppercased())") }
+        if let re = nameRegex(nm) { out = re.replaceAll(out, with: namePlaceholder(owner)) }
     }
     for (owner, nm) in names {
         for w in norm(nm).split(separator: " ") where w.count > 2 {
-            out = rx(#"\b\#(NSRegularExpression.escapedPattern(for: String(w)))\b"#, ci: true).replaceAll(out, with: "NAME_\(owner.uppercased())")
+            out = rx(#"\b\#(NSRegularExpression.escapedPattern(for: String(w)))\b"#, ci: true).replaceAll(out, with: namePlaceholder(owner))
         }
     }
     return rx(#"\d"#).replaceAll(out, with: "0")
+}
+
+/// "Mary Jo" → "NAME_MARY_JO". Letters only, so the placeholder can't hold a digit or a template character.
+func namePlaceholder(_ owner: String) -> String {
+    "NAME_" + owner.uppercased().map { $0.isLetter && $0.isASCII ? String($0) : "_" }.joined()
 }
 
 // ---------- diagnostics report (REQ-18) ----------
@@ -349,7 +462,7 @@ public func diagnosticsReport(log: [String], payload: PagePayload?, parsed: Pars
     var parsedText = "(no capture yet)"
     if let p = parsed {
         let c = p.checksum.map { "ok: \($0.ok.map(String.init) ?? "null"), sum: \($0.sumCents), total: \($0.totalCents.map(String.init) ?? "null"), diff: \($0.diffCents.map(String.init) ?? "null")" } ?? "null"
-        parsedText = clean("institution: \(p.institution.rawValue)\nrowCount: \(p.rows.count)\nchecksum: \(c)\nwarnings:\n" + p.warnings.map { "  - \($0)" }.joined(separator: "\n"))
+        parsedText = clean("reader: \(p.reader.rawValue)\nrowCount: \(p.rows.count)\nchecksum: \(c)\nwarnings:\n" + p.warnings.map { "  - \($0)" }.joined(separator: "\n"))
     }
     let lines: [String] = [
         "Investment Tracker capture diagnostics (sanitized: digits replaced with 0, names replaced with NAME_*)",

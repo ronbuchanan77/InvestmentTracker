@@ -4,7 +4,7 @@ import Testing
 @testable import InvestmentTrackerCore
 
 private let NAMES: HolderNames = [("Ron", "RONALD BUCHANAN"), ("Mel", "MELANIE BUCHANAN")]
-private func fresh() throws -> LedgerService { try LedgerService(path: ":memory:") }
+private func fresh() throws -> LedgerService { try seededLedger() }
 
 private let sunLifeTable = PagePayload(url: "https://www.sunnet.sunlife.com/x", title: "My Sun Life", rows: [
     ["Plan", "Contributions", "Balance"],
@@ -42,7 +42,9 @@ private func pairs(_ r: ParseResult) -> [String: Int64] { Dictionary(uniqueKeysW
     #expect(r.rows.map { "\($0.key)=\($0.cents)" } == ["SUNLIFE-DCPP=10000025", "SUNLIFE-DPSP=2000050", "SUNLIFE-RRSP=5000000", "SUNLIFE-NREG=999925"])
     #expect(r.checksum?.ok == true)
     #expect(r.informationalTotalCents == 18000000)
-    #expect(r.rows.allSatisfy { $0.owner == "Ron" })
+    // No owner is assumed (it comes from the matched account); each row is identified by its plan code.
+    #expect(r.rows.allSatisfy { $0.owner == nil })
+    #expect(r.rows.map { $0.match ?? "" } == ["DCPP", "DPSP", "RRSP", "NREG"])
 }
 
 @Test func sunLifeTextFallbackAndWrongTotalFailsChecksum() {
@@ -117,10 +119,13 @@ private func pairs(_ r: ParseResult) -> [String: Int64] { Dictionary(uniqueKeysW
     #expect(bad.warnings.contains { $0.contains("add up to $901,000.00 but the page total is $900,000.00") })
 }
 
-@Test func institutionDetection() {
-    #expect(detectInstitution("https://www.sunnet.sunlife.com/a") == .sunlife)
-    #expect(detectInstitution("https://clientportal.aligned.digital/") == .aligned)
-    #expect(detectInstitution("https://example.com") == nil)
+@Test func readerDetection() {
+    #expect(detectReader("https://www.sunnet.sunlife.com/a") == .sunlife)
+    #expect(detectReader("https://clientportal.aligned.digital/") == .aligned)
+    #expect(detectReader("https://example.com") == nil)
+    #expect(PortalReader.forURL("https://example.com/login") == .generic)
+    #expect(PortalReader.forURL(nil) == .generic)
+    #expect(PortalReader.forURL("https://www.sunnet.sunlife.com/signin") == .sunlife)
 }
 
 @Test func sanitizerLeavesOnlyZerosAndRedactsNames() {
@@ -138,7 +143,7 @@ private func pairs(_ r: ParseResult) -> [String: Int64] { Dictionary(uniqueKeysW
         BalanceEntry(accountId: "SUNLIFE-RRSP", cents: 5000000), BalanceEntry(accountId: "SUNLIFE-NREG", cents: 999925)])
     try L.saveBalances("2026-11", [BalanceEntry(accountId: "SUNLIFE-RRSP", cents: 5000000), BalanceEntry(accountId: "SUNLIFE-NREG", cents: 1)])
     var noNreg = sunLifeTable; noNreg.rows = sunLifeTable.rows.filter { !$0[0].contains("NREG") }
-    let st = try L.evaluate("2026-11", parseSunLife(noNreg))
+    let st = try L.evaluate("2026-11", parseSunLife(noNreg), institutionId: Fixture.sunLife)
     let by = Dictionary(uniqueKeysWithValues: st.rows.map { ($0.key, $0) })
     #expect(by["SUNLIFE-RRSP"]?.status == "unchanged")
     #expect(by["SUNLIFE-DCPP"]?.status == "new")
@@ -146,25 +151,27 @@ private func pairs(_ r: ParseResult) -> [String: Int64] { Dictionary(uniqueKeysW
     #expect(st.missing.map(\.accountId) == ["SUNLIFE-NREG"])
     #expect(st.checksum?.ok == false)
 
-    let al = try L.evaluate("2026-11", parseAligned(alignedTable, names: NAMES))
+    let al = try L.evaluate("2026-11", parseAligned(alignedTable, names: NAMES), institutionId: Fixture.aligned)
     #expect(al.rows.allSatisfy { !$0.registered && $0.accountId == nil })
-    #expect(al.rows[0].suggest?.accountNumber == "1111111111")
+    #expect(al.rows[0].suggest?.matchText == "1111111111")
+    #expect(al.rows[0].suggest?.institutionId == Fixture.aligned)
     #expect(al.rows[0].suggest?.taxBucket == "Registered")
-    try L.db.run("INSERT INTO accounts (id, institution, name, last4, owner, account_type, tax_bucket) VALUES ('ALIGNED-1111111111','Aligned','Ron RRSP','1111','Ron','RRSP','Registered')")
-    let al2 = try L.evaluate("2026-11", parseAligned(alignedTable, names: NAMES))
+    try addAligned(L, id: "ALIGNED-1111111111", number: "1111111111", owner: Fixture.ron, name: "Ron RRSP")
+    let al2 = try L.evaluate("2026-11", parseAligned(alignedTable, names: NAMES), institutionId: Fixture.aligned)
     #expect(al2.rows[0].registered)
     #expect(al2.rows[0].accountId == "ALIGNED-1111111111")
+    // A Sun Life page captured on the Aligned sign-in finds nothing to match there.
+    #expect(try L.evaluate("2026-11", parseSunLife(sunLifeTable), institutionId: Fixture.aligned).rows.allSatisfy { !$0.registered })
 }
 
 @Test func stagingRonsSignInDoesNotListMelsUnseenAccountsAsMissing() throws {
     let L = try fresh()
-    let accts = [("ALIGNED-1000000001", "0001", "Ron"), ("ALIGNED-1000000009", "0009", "Mel"), ("ALIGNED-1000000008", "0008", "Ron"), ("ALIGNED-1000000007", "0007", "Joint")]
-    for (id, l4, owner) in accts {
-        try L.db.run("INSERT INTO accounts (id, institution, name, last4, owner, account_type, tax_bucket) VALUES (?,'Aligned',?,?,?,'RRSP','Registered')", id, "Acct \(l4)", l4, owner)
-    }
+    let accts = [("ALIGNED-1000000001", "0001", Fixture.ron), ("ALIGNED-1000000009", "0009", Fixture.mel), ("ALIGNED-1000000008", "0008", Fixture.ron), ("ALIGNED-1000000007", "0007", Fixture.joint)]
+    for (id, l4, owner) in accts { try addAligned(L, id: id, number: "100000" + l4, owner: owner) }
     try L.saveBalances("2026-10", accts.map { BalanceEntry(accountId: $0.0, cents: 100) })
     let parsed = parseAligned(PagePayload(text: ["RONALD BUCHANAN", "RRSP - 1000000001", "$800,000.00"].joined(separator: "\n")), names: NAMES)
-    func missing(_ owner: String?) throws -> [String] { try L.evaluate("2026-11", parsed, owner: owner).missing.map(\.accountId).sorted() }
+    // Ron and Mel have sign-ins of their own at Aligned; Joint doesn't, so Joint's accounts count for either sign-in.
+    func missing(_ owner: String?) throws -> [String] { try L.evaluate("2026-11", parsed, institutionId: Fixture.aligned, owner: owner).missing.map(\.accountId).sorted() }
     #expect(try missing("Ron") == ["ALIGNED-1000000007", "ALIGNED-1000000008"])
     #expect(try missing(nil) == ["ALIGNED-1000000007", "ALIGNED-1000000008", "ALIGNED-1000000009"])
 }
@@ -191,7 +198,7 @@ private func pairs(_ r: ParseResult) -> [String: Int64] { Dictionary(uniqueKeysW
 @Test func captureConfigDefaultsAndOverrides() throws {
     let L = try fresh()
     #expect(try L.captureConfig().toleranceCents == 5)
-    #expect(try L.captureConfig().names["Ron"] == "RONALD BUCHANAN")
+    #expect(try L.captureConfig().names.first?.name == "RONALD BUCHANAN")
     try L.setSetting("checksum_tolerance_cents", "0")
     #expect(try L.captureConfig().toleranceCents == 0)
 }

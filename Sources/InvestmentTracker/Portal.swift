@@ -7,23 +7,36 @@ import InvestmentTrackerCore
 import Observation
 import WebKit
 
+/// One portal tile on Enter balances: an institution's portal, opened with one of its sign-ins (or with none, when
+/// the institution has a portal address but no sign-ins).
 struct PortalProfile: Identifiable, Hashable {
     let id: String
-    let institution: Institution
+    let institutionId: Int64
+    let institutionName: String
     let label: String
     let owner: String?
     let accessId: String
     let url: URL
+    let reader: PortalReader
 
-    static let all: [PortalProfile] = [
-        .init(id: "sunlife", institution: .sunlife, label: "Sun Life", owner: nil, accessId: "000500503707",
-              url: URL(string: "https://www.sunnet.sunlife.com/signin/mysunlife/home.wca")!),
-        .init(id: "aligned-ron", institution: .aligned, label: "Aligned · Ron", owner: "Ron", accessId: "BUCHANANR378",
-              url: URL(string: "https://clientportal.aligned.digital/signin")!),
-        .init(id: "aligned-mel", institution: .aligned, label: "Aligned · Mel", owner: "Mel", accessId: "BUCHANANM418",
-              url: URL(string: "https://clientportal.aligned.digital/signin")!),
-    ]
-    static var accessIds: [String] { all.map(\.accessId) }
+    /// Every institution with a portal address gives one tile per sign-in, or one tile if it has none. A sign-in
+    /// is labelled by its owner, or by its position when several have none.
+    static func all(_ institutions: [Institution]) -> [PortalProfile] {
+        institutions.flatMap { inst -> [PortalProfile] in
+            guard let s = inst.portalURL, let url = URL(string: s) else { return [] }
+            let reader = PortalReader.forURL(s)
+            if inst.signIns.isEmpty {
+                return [PortalProfile(id: "inst-\(inst.id)", institutionId: inst.id, institutionName: inst.name, label: inst.name,
+                                      owner: nil, accessId: "", url: url, reader: reader)]
+            }
+            return inst.signIns.enumerated().map { n, si in
+                let suffix = si.ownerName ?? (inst.signIns.count > 1 ? "Sign-in \(n + 1)" : nil)
+                return PortalProfile(id: "signin-\(si.id)", institutionId: inst.id, institutionName: inst.name,
+                                     label: suffix.map { "\(inst.name) · \($0)" } ?? inst.name,
+                                     owner: si.ownerName, accessId: si.loginId ?? "", url: url, reader: reader)
+            }
+        }
+    }
 }
 
 struct CaptureFailure: Error, LocalizedError {
@@ -38,11 +51,12 @@ final class Portal: NSObject {
 
     private(set) var profile: PortalProfile?
     private(set) var state: State = .idle
-    private(set) var detected: Institution?
+    /// The tuned reader the open page looks like it belongs to, if any.
+    private(set) var detected: PortalReader?
     private(set) var log: [String] = []
 
     /// Parses a payload for an institution (set by AppModel, which knows the capture settings).
-    @ObservationIgnored var parse: ((Institution, PagePayload) -> ParseResult)?
+    @ObservationIgnored var parse: ((PortalProfile, PagePayload) -> ParseResult)?
     /// Called when the watcher has seen the same balances twice in a row. The window closes afterwards.
     @ObservationIgnored var onStable: ((PortalProfile, PagePayload, ParseResult) -> Void)?
 
@@ -117,7 +131,7 @@ final class Portal: NSObject {
 
     private func updateState() {
         guard let url = webView?.url?.absoluteString else { return }
-        detected = detectInstitution(url)
+        detected = detectReader(url)
         let onLogin = url == "about:blank" || url.range(of: "sign-?in|log-?in|auth|mfa|verify", options: [.regularExpression, .caseInsensitive]) != nil
         let new: State = onLogin ? .awaitingLogin : .signedIn
         if new != state { state = new; note(new == .signedIn ? "signed in (\(Self.safeURL(url)))" : "on sign-in page") }
@@ -177,7 +191,8 @@ final class Portal: NSObject {
                 try? await Task.sleep(for: .milliseconds(1500))
                 guard let self, s == self.session, let p = self.profile else { return }
                 guard self.state == .signedIn, let payload = self.currentPayload(), Self.hasAmount(payload),
-                      let parsed = self.parse?(p.institution, payload), !parsed.rows.isEmpty else { lastSig = nil; continue }
+                      let parsed = self.parse?(p, payload), !parsed.rows.isEmpty,
+                      parsed.notFound == 0 else { lastSig = nil; continue } // generic: wait until every account shows
                 let sig = parsed.rows.map { "\($0.key)=\($0.cents)" }.joined(separator: ",")
                 if sig == lastSig {
                     self.note("balances found automatically (\(parsed.rows.count) accounts); staged for review")

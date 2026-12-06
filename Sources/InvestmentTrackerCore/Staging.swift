@@ -22,9 +22,10 @@ public struct StagingRow: Identifiable, Sendable, Equatable {
     public let suggest: Suggestion?
 
     public struct Suggestion: Sendable, Equatable {
-        public let institution: String
+        public let institutionId: Int64
         public let name: String
-        public let accountNumber: String
+        /// What the reader identified it by (plan code or account number): saved as the new account's match text.
+        public let matchText: String
         public let owner: String
         public let accountType: String
         public let taxBucket: String
@@ -42,7 +43,8 @@ public struct MissingAccount: Identifiable, Sendable, Equatable {
 public struct Staging: Sendable, Equatable {
     public let month: String
     public let snapshotDate: String
-    public let institution: Institution
+    public let institutionId: Int64
+    public let reader: PortalReader
     public let rows: [StagingRow]
     public let missing: [MissingAccount]
     public let checksum: Checksum?
@@ -52,16 +54,33 @@ public struct Staging: Sendable, Equatable {
 }
 
 extension LedgerService {
-    /// `owner` (Ron or Mel) limits the Missing list to that person's accounts (plus Joint): signing in as Ron says
-    /// nothing about Mel's accounts at the same institution. Accounts of anyone's that do show up are still captured.
-    public func evaluate(_ month: String, _ parsed: ParseResult, owner: String? = nil) throws -> Staging {
+    /// The ledger account a parsed row is: the generic reader names it directly; a tuned reader's plan code or
+    /// account number is matched against the match texts of the institution's accounts. nil when no account, or
+    /// more than one, matches.
+    func resolve(_ p: ParsedRow, among accounts: [Account]) -> Account? {
+        guard let id = p.match else { return accounts.first { $0.id == p.accountId } }
+        let hits = accounts.filter { a in a.matchText.map { identifierMatches(id, $0) } ?? false }
+        return hits.count == 1 ? hits[0] : nil
+    }
+
+    /// Compares a capture with the ledger for `month`. `owner` is the sign-in's owner, if it has one: signing in as
+    /// one person says nothing about another person's accounts at the same institution, so the Missing list then
+    /// holds that owner's accounts plus those of owners with no sign-in of their own there (joint accounts, say).
+    /// Accounts of anyone's that do show up are still captured.
+    public func evaluate(_ month: String, _ parsed: ParseResult, institutionId: Int64, owner: String? = nil) throws -> Staging {
         let data = try getMonth(month)
         let byId = Dictionary(data.rows.map { ($0.account.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let known = Dictionary(try listAccounts().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let here = try listAccounts().filter { $0.institutionId == institutionId }
+        let inst = try listInstitutions().first { $0.id == institutionId }
+        let signedInOwners = Set(inst?.signIns.compactMap(\.ownerName) ?? [])
 
+        var taken = Set<String>()
         let rows = parsed.rows.map { p -> StagingRow in
-            let acct = known[p.accountId]
-            let cur = byId[p.accountId]
+            // Inactive accounts are matched too: a capture can still record them.
+            var acct = resolve(p, among: here)
+            if let a = acct, taken.contains(a.id) { acct = nil } // two rows can't fill one account
+            if let a = acct { taken.insert(a.id) }
+            let cur = acct.flatMap { byId[$0.id] }
             var flags: [String] = []
             var status = "new"
             var existing: Int64? = nil
@@ -76,25 +95,24 @@ extension LedgerService {
             }
             if p.cents == 0 { flags.append("zero") }
             return StagingRow(
-                key: p.key, accountId: acct != nil ? p.accountId : nil, name: acct?.name ?? p.name,
+                key: p.key, accountId: acct?.id, name: acct?.displayName ?? p.name,
                 last4: acct?.last4 ?? p.last4, owner: acct?.owner ?? p.owner,
                 parsedCents: p.cents, existingCents: existing, priorCents: cur?.priorCents, status: status, flags: flags,
                 suggest: acct != nil ? nil : .init(
-                    institution: parsed.institution.label, name: p.name, accountNumber: p.number ?? "", owner: p.owner ?? "",
+                    institutionId: institutionId, name: p.name, matchText: p.match ?? "", owner: p.owner ?? "",
                     accountType: p.type ?? "Other", taxBucket: bucketForType(p.type)))
         }
 
-        let seen = Set(rows.compactMap(\.accountId))
         let missing = data.rows
             .filter { r in
-                r.account.active && r.account.institution == parsed.institution.label && !seen.contains(r.account.id)
-                    && (owner == nil || r.account.owner == owner || r.account.owner == "Joint")
+                r.account.active && r.account.institutionId == institutionId && !taken.contains(r.account.id)
+                    && (owner == nil || r.account.owner == owner || !signedInOwners.contains(r.account.owner))
                     && (r.priorCents != nil || r.balanceCents != nil)
             }
             .map { MissingAccount(accountId: $0.account.id, name: $0.account.displayName, priorCents: $0.priorCents, existingCents: $0.balanceCents) }
 
-        return Staging(month: data.month, snapshotDate: data.snapshotDate, institution: parsed.institution, rows: rows, missing: missing,
-                       checksum: parsed.checksum, informationalTotalCents: parsed.informationalTotalCents,
+        return Staging(month: data.month, snapshotDate: data.snapshotDate, institutionId: institutionId, reader: parsed.reader,
+                       rows: rows, missing: missing, checksum: parsed.checksum, informationalTotalCents: parsed.informationalTotalCents,
                        skippedResp: parsed.skippedResp, warnings: parsed.warnings)
     }
 }

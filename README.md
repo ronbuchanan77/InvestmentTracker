@@ -12,13 +12,17 @@ scripts/make-icon.sh          # regenerates Resources/AppIcon.icns
 To try a build on a scratch copy of the ledger: `open -n --env INVESTMENT_TRACKER_DATA_DIR=/some/folder "build/Investment Tracker.app"`.
 
 ## Data
-The app's ledger is `~/Library/Application Support/InvestmentTracker/ledger.db`. On first launch, if that file doesn't exist,
-the web app's `data/ledger.db` is copied there (opened read-only, never written) and every month's total is checked.
-To pick up months entered in the web app since then, use File ▸ Copy Again from Web App… (it saves a safety copy of
-the current ledger first, and checks every month's total against the web app).
+The ledger is `~/Library/Application Support/InvestmentTracker/ledger-v2.db`, with safety copies in `backups-v2/` beside it.
+A new ledger starts empty and opens the Setup Assistant (also File ▸ Setup Assistant…), which walks through owners,
+institutions (with portal addresses and sign-ins) and accounts. All of these can be changed later on the Accounts page
+(tabs: Accounts · Institutions · Owners).
 
-## Parity check against the running web app
-```bash
-curl -s http://127.0.0.1:3001/api/series -o /tmp/web-series.json
-INVESTMENT_TRACKER_PARITY_SOURCE=~/Applications/ledger-tracker/data/ledger.db INVESTMENT_TRACKER_PARITY_EXPECTED=/tmp/web-series.json swift test
-```
+Version 1 kept its ledger in `ledger.db` in the same folder, with fixed owners and institutions. Version 2 never opens,
+writes or migrates that file, so going back to version 1 is just reinstalling it. Version 1 backups can't be restored
+into version 2.
+
+## Portal capture
+Each institution with a portal address gets a capture card on Enter balances, one per sign-in. Sun Life and Aligned
+pages (recognized by address) use their own readers; any other portal is read generically: each account's
+"Find on portal page" text (an account number, its last four digits, or a name) is looked for on the page and the
+balance next to it is taken. That text is stored as typed and shown masked (····1234) for long numbers.

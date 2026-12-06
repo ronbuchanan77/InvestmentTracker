@@ -21,7 +21,8 @@ struct InvestmentTrackerApp: App {
                 Divider()
                 Button("Back Up…") { model.backUpWithPanel() }.keyboardShortcut("b", modifiers: .command)
                 Button("Restore from Backup…") { model.section = .backup }
-                Button("Copy Again from Web App…") { model.recopyFromWebApp() }
+                Divider()
+                Button("Setup Assistant…") { model.showingSetup = true }
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { model.section = .settings }.keyboardShortcut(",", modifiers: .command)
@@ -78,9 +79,8 @@ struct ContentView: View {
                 detail
             }
         }
-        .alert("Something went wrong", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("OK") { model.errorMessage = nil }
-        } message: { Text(model.errorMessage ?? "") }
+        .sheet(isPresented: $model.showingSetup) { SetupAssistant() }
+        .modifier(ErrorAlert(active: !model.showingSetup))
     }
 
     @ViewBuilder

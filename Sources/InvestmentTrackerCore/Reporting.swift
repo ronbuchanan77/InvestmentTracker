@@ -15,10 +15,11 @@ public enum ChartDimension: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Series names present in `points`, in display order (owners Ron, Mel, Joint; others alphabetical).
-    public func keys(in points: [SeriesPoint]) -> [String] {
+    /// Series names present in `points`, in display order: owners in `ownerOrder` (the Owners tab's order), then
+    /// anything else alphabetically.
+    public func keys(in points: [SeriesPoint], ownerOrder: [String] = []) -> [String] {
         let set = Set(points.flatMap { split($0).keys })
-        if self == .owner { return OWNERS.filter(set.contains) }
+        if self == .owner { return ownerOrder.filter(set.contains) + set.subtracting(ownerOrder).sorted() }
         return set.sorted()
     }
 }

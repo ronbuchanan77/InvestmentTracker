@@ -1,14 +1,68 @@
 import InvestmentTrackerCore
 import SwiftUI
 
-let TAX_BUCKETS = ["Registered", "Spousal RRSP", "TFSA", "Non-Registered"]
+/// The Accounts page's tabs: what is owned, where it's held, and by whom.
+enum AccountsTab: String, CaseIterable, Identifiable {
+    case accounts = "Accounts", institutions = "Institutions", owners = "Owners"
+    var id: String { rawValue }
+}
 
-/// Account IDs never change. Aliases, owners, tax buckets, order and the active flag can.
+/// Accounts, institutions and owners: everything about the user's own situation lives here.
 struct AccountsView: View {
     @Environment(AppModel.self) private var model
-    @State private var registering = false
+    @AppStorage("accountsTab") private var tab: AccountsTab = .accounts
     @State private var query = ""
+    @State private var editing: AccountEditorSheet.Target?
+    @State private var editingInstitution: InstitutionEditorSheet.Target?
     @FocusState private var searching: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Show", selection: $tab) {
+                ForEach(AccountsTab.allCases) { t in Text(t.rawValue).tag(t) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 380)
+            switch tab {
+            case .accounts: AccountsTable(query: query, editing: $editing)
+            case .institutions: InstitutionsEditor(editing: $editingInstitution)
+            case .owners: OwnersEditor()
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .navigationTitle("Accounts")
+        .searchable(text: $query, placement: .toolbar, prompt: "Find account")
+        .searchFocused($searching)
+        .onChange(of: query) { if !query.isEmpty { tab = .accounts } }
+        .onAppear { if model.findAccount > 0 { tab = .accounts; searching = true } }
+        .onChange(of: model.findAccount) { tab = .accounts; searching = true }
+        .toolbar {
+            switch tab {
+            case .accounts:
+                Button { editing = .new } label: { Label("Add Account", systemImage: "plus") }
+                    .help("Add an account")
+            case .institutions:
+                Button { editingInstitution = .new } label: { Label("Add Institution", systemImage: "plus") }
+                    .help("Add a bank, brokerage or other institution")
+            case .owners:
+                EmptyView()
+            }
+        }
+        .sheet(item: $editing) { AccountEditorSheet(target: $0) }
+        .sheet(item: $editingInstitution) { InstitutionEditorSheet(target: $0) }
+    }
+}
+
+// ---------- accounts ----------
+
+/// The accounts table. Owners, tax buckets, aliases, order and the active flag change in place; everything else in
+/// the Edit sheet. Accounts are never deleted (their history would change); an old one is made inactive instead.
+struct AccountsTable: View {
+    @Environment(AppModel.self) private var model
+    let query: String
+    @Binding var editing: AccountEditorSheet.Target?
 
     /// Accounts matching the search box (name, alias, institution, type, owner, bucket or last four digits).
     private var shown: [Account] {
@@ -21,78 +75,82 @@ struct AccountsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Account IDs never change. Aliases, owners, tax buckets, order and the active flag can. Only the last four digits of an account number are shown.")
-                .font(.callout).foregroundStyle(.secondary)
-            Table(of: Account.self) {
-                TableColumn("") { _ in
-                    Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                        .help("Drag to reorder")
-                }
-                .width(16)
-                TableColumn("Institution") { a in
-                    InstitutionPill(a.institution).opacity(a.active ? 1 : 0.55)
-                }
-                .width(min: 80, ideal: 100)
-                TableColumn("Account") { a in
-                    HStack(spacing: 4) {
-                        Text(a.name)
-                        if let l4 = a.last4, !a.name.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
-                    }
-                    .lineLimit(1)
-                    .opacity(a.active ? 1 : 0.55)
-                }
-                .width(min: 140, ideal: 200)
-                TableColumn("Type") { a in
-                    Text(a.accountType).foregroundStyle(.secondary).opacity(a.active ? 1 : 0.55)
-                }
-                .width(min: 50, ideal: 70)
-                TableColumn("Alias") { a in
-                    CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(a.name)") { v in
-                        model.change { try $0.updateAccount(a.id, AccountPatch(alias: v)) }
-                    }
-                }
-                .width(min: 90, ideal: 170)
-                TableColumn("Owner") { a in
-                    Picker("Owner of \(a.name)", selection: Binding(get: { a.owner }, set: { o in
-                        model.change { try $0.updateAccount(a.id, AccountPatch(owner: o)) }
-                    })) { ForEach(OWNERS, id: \.self) { Text($0).tag($0) } }
-                    .labelsHidden()
-                }
-                .width(86)
-                TableColumn("Tax bucket") { a in
-                    CommitField(value: a.taxBucket, placeholder: "Tax bucket", label: "Tax bucket for \(a.name)", suggestions: TAX_BUCKETS) { v in
-                        let t = v.trimmingCharacters(in: .whitespaces)
-                        if t.isEmpty { return false } // the web app ignores an emptied bucket too
-                        return model.change { try $0.updateAccount(a.id, AccountPatch(taxBucket: t)) }
-                    }
-                }
-                .width(min: 110, ideal: 130)
-                TableColumn("Active") { a in
-                    Toggle("\(a.name) active", isOn: Binding(get: { a.active }, set: { on in
-                        model.change { try $0.updateAccount(a.id, AccountPatch(active: on)) }
-                    }))
-                    .labelsHidden()
-                }
-                .width(50)
-            } rows: {
-                ForEach(shown) { a in TableRow(a).draggable(a.id) }
-                    .dropDestination(for: String.self) { index, ids in drop(ids, at: index) }
+        if model.accounts.isEmpty {
+            EmptyAccounts(editing: $editing)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Aliases, owners, tax buckets, order and the active flag change right here; use Edit for the rest. Accounts with history can't be deleted: turn off Active instead.")
+                    .font(.callout).foregroundStyle(.secondary)
+                table
+                Spacer(minLength: 0)
             }
-            .fitTableToRows()
-            Spacer(minLength: 0)
         }
-        .padding(16)
-        .navigationTitle("Accounts")
-        .searchable(text: $query, placement: .toolbar, prompt: "Find account")
-        .searchFocused($searching)
-        .onAppear { if model.findAccount > 0 { searching = true } }
-        .onChange(of: model.findAccount) { searching = true }
-        .toolbar {
-            Button { registering = true } label: { Label("Register Account", systemImage: "plus") }
-                .help("Register an account")
+    }
+
+    private var table: some View {
+        Table(of: Account.self) {
+            TableColumn("") { _ in
+                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                    .help("Drag to reorder")
+            }
+            .width(16)
+            TableColumn("Institution") { a in
+                InstitutionPill(a.institution).opacity(a.active ? 1 : 0.55)
+            }
+            .width(min: 80, ideal: 100)
+            TableColumn("Account") { a in
+                HStack(spacing: 4) {
+                    Text(a.name)
+                    if let l4 = a.last4, !a.name.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
+                }
+                .lineLimit(1)
+                .opacity(a.active ? 1 : 0.55)
+                .help(a.matchText.map { "Found on the portal page by \"\(maskedMatchText($0) ?? "")\"" } ?? "")
+            }
+            .width(min: 140, ideal: 200)
+            TableColumn("Type") { a in
+                Text(a.accountType).foregroundStyle(.secondary).opacity(a.active ? 1 : 0.55)
+            }
+            .width(min: 50, ideal: 70)
+            TableColumn("Alias") { a in
+                CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(a.name)") { v in
+                    model.change { try $0.updateAccount(a.id, AccountPatch(alias: v)) }
+                }
+            }
+            .width(min: 90, ideal: 150)
+            TableColumn("Owner") { a in
+                Picker("Owner of \(a.name)", selection: Binding(get: { a.ownerId }, set: { o in
+                    model.change { try $0.updateAccount(a.id, AccountPatch(ownerId: o)) }
+                })) { ForEach(model.owners) { Text($0.name).tag($0.id) } }
+                .labelsHidden()
+            }
+            .width(min: 86, ideal: 96)
+            TableColumn("Tax bucket") { a in
+                CommitField(value: a.taxBucket, placeholder: "Tax bucket", label: "Tax bucket for \(a.name)",
+                            suggestions: model.taxBucketSuggestions) { v in
+                    let t = v.trimmingCharacters(in: .whitespaces)
+                    if t.isEmpty { return false } // an emptied bucket is ignored
+                    return model.change { try $0.updateAccount(a.id, AccountPatch(taxBucket: t)) }
+                }
+            }
+            .width(min: 110, ideal: 130)
+            TableColumn("Active") { a in
+                Toggle("\(a.name) active", isOn: Binding(get: { a.active }, set: { on in
+                    model.change { try $0.updateAccount(a.id, AccountPatch(active: on)) }
+                }))
+                .labelsHidden()
+            }
+            .width(44)
+            TableColumn("") { a in
+                Button("Edit") { editing = .edit(a.id) }
+                    .help("Change \(a.displayName)'s name, institution, type or how it's found on the portal page")
+            }
+            .width(44)
+        } rows: {
+            ForEach(shown) { a in TableRow(a).draggable(a.id) }
+                .dropDestination(for: String.self) { index, ids in drop(ids, at: index) }
         }
-        .sheet(isPresented: $registering) { RegisterAccountSheet() }
+        .fitTableToRows()
     }
 
     /// A dragged account lands just above the row it was dropped on (or last, below every row).
@@ -110,6 +168,58 @@ struct AccountsView: View {
             }
             model.change { try $0.moveAccount(id, before: before) }
         }
+    }
+}
+
+/// No accounts yet: say what's needed first.
+private struct EmptyAccounts: View {
+    @Environment(AppModel.self) private var model
+    @Binding var editing: AccountEditorSheet.Target?
+    @AppStorage("accountsTab") private var tab: AccountsTab = .accounts
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("No accounts yet", systemImage: "building.columns")
+        } description: {
+            if model.owners.isEmpty {
+                Text("Add the people who own accounts first, on the Owners tab.")
+            } else if model.institutions.isEmpty {
+                Text("Add the banks, brokerages or other places your accounts are held first, on the Institutions tab.")
+            } else {
+                Text("Add each account you want to track. Its balance is entered once a month.")
+            }
+        } actions: {
+            if model.owners.isEmpty {
+                Button("Add Owners") { tab = .owners }.buttonStyle(.borderedProminent)
+            } else if model.institutions.isEmpty {
+                Button("Add Institutions") { tab = .institutions }.buttonStyle(.borderedProminent)
+            } else {
+                Button("Add Account") { editing = .new }.buttonStyle(.borderedProminent)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension AppModel {
+    /// Tax buckets to suggest: the Canadian defaults plus any already in use.
+    var taxBucketSuggestions: [String] {
+        var seen = Set<String>()
+        return (SUGGESTED_TAX_BUCKETS + accounts.map(\.taxBucket)).filter { seen.insert($0.lowercased()).inserted }
+    }
+    /// Account types already in use, to suggest.
+    var accountTypeSuggestions: [String] {
+        var seen = Set<String>()
+        return (["RRSP", "TFSA", "RESP", "LIRA", "Non-Registered", "Cash"] + accounts.map(\.accountType))
+            .filter { seen.insert($0.lowercased()).inserted }
+    }
+
+    /// Runs a change and reloads. Returns the error's text instead of showing the app's alert, for a sheet that
+    /// shows it next to the field.
+    func tryChange(_ body: (LedgerService) throws -> Void) -> String? {
+        guard let ledger else { return "The ledger isn't open." }
+        do { try body(ledger); try reload(); return nil }
+        catch { try? reload(); return error.localizedDescription }
     }
 }
 
@@ -147,42 +257,129 @@ struct CommitField: View {
     }
 }
 
-struct RegisterAccountSheet: View {
+/// Adds an account, or edits every field of one.
+struct AccountEditorSheet: View {
+    enum Target: Identifiable, Hashable {
+        case new, edit(String)
+        var id: String { switch self { case .new: "new"; case .edit(let id): id } }
+    }
+
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var institution = "Aligned"
+    let target: Target
+    @State private var institutionId: Int64 = 0
+    @State private var ownerId: Int64 = 0
     @State private var name = ""
-    @State private var number = ""
-    @State private var owner = "Ron"
-    @State private var type = "TFSA"
-    @State private var bucket = "TFSA"
+    @State private var alias = ""
+    @State private var type = ""
+    @State private var bucket = ""
+    @State private var match = ""
+    @State private var error: String?
+    @State private var loaded = false
+
+    private var account: Account? {
+        if case .edit(let id) = target { return model.accounts.first { $0.id == id } }
+        return nil
+    }
+    private var institution: Institution? { model.institutions.first { $0.id == institutionId } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Register an account").font(.headline)
-            Form {
-                TextField("Institution", text: $institution)
-                TextField("Name", text: $name, prompt: Text("Ron TFSA"))
-                TextField("Account number", text: $number, prompt: Text("Optional"))
-                Picker("Owner", selection: $owner) { ForEach(OWNERS, id: \.self) { Text($0).tag($0) } }
-                TextField("Type", text: $type)
-                Picker("Tax bucket", selection: $bucket) { ForEach(TAX_BUCKETS, id: \.self) { Text($0).tag($0) } }
+            Text(account == nil ? "Add an account" : "Edit \(account!.displayName)").font(.headline)
+            if model.owners.isEmpty || model.institutions.isEmpty {
+                Text(model.owners.isEmpty ? "Add an owner first, on the Owners tab." : "Add an institution first, on the Institutions tab.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Form {
+                    Picker("Institution", selection: $institutionId) {
+                        ForEach(model.institutions) { Text($0.name).tag($0.id) }
+                    }
+                    Picker("Owner", selection: $ownerId) {
+                        ForEach(model.owners) { Text($0.name).tag($0.id) }
+                    }
+                    TextField("Name", text: $name, prompt: Text("e.g. TFSA, Group RRSP, Chequing"))
+                    if account != nil {
+                        TextField("Alias", text: $alias, prompt: Text("Optional: shown instead of the name"))
+                    }
+                    TextField("Type", text: $type, prompt: Text("e.g. RRSP, TFSA, Cash"))
+                        .textInputSuggestions {
+                            ForEach(model.accountTypeSuggestions.filter { type.isEmpty || $0.localizedCaseInsensitiveContains(type) }, id: \.self) {
+                                Text($0).textInputCompletion($0)
+                            }
+                        }
+                    TextField("Tax bucket", text: $bucket, prompt: Text("e.g. Registered, TFSA, Non-Registered"))
+                        .textInputSuggestions {
+                            ForEach(model.taxBucketSuggestions.filter { bucket.isEmpty || $0.localizedCaseInsensitiveContains(bucket) }, id: \.self) {
+                                Text($0).textInputCompletion($0)
+                            }
+                        }
+                    TextField("Find on portal page", text: $match, prompt: Text(matchPrompt))
+                }
+                Text(matchHelp).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Text("With an account number, the account's ID is the institution plus the number, and only its last four digits are shown.")
-                .font(.caption).foregroundStyle(.secondary)
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Register Account", action: save).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || institution.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(account == nil ? "Add Account" : "Save", action: save).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || institution == nil
+                              || !model.owners.contains { $0.id == ownerId })
             }
         }
         .padding(20)
-        .frame(width: 420)
+        .frame(width: 480)
+        .onAppear(perform: load)
+        .onChange(of: [name, match, type, bucket]) { error = nil }
+    }
+
+    private var matchPrompt: String {
+        switch PortalReader.forURL(institution?.portalURL) {
+        case .sunlife: "Plan code, e.g. DCPP"
+        case .aligned: "Account number, or its last 4 digits"
+        case .generic: institution?.portalURL == nil ? "Optional" : "e.g. the account number, or its last 4 digits"
+        }
+    }
+
+    private var matchHelp: String {
+        guard let inst = institution else { return "" }
+        guard inst.portalURL != nil else {
+            return "\(inst.name) has no portal address, so this account's balance is typed in each month. Find on portal page is only used for portals."
+        }
+        switch PortalReader.forURL(inst.portalURL) {
+        case .sunlife: return "Sun Life's portal lists plans by code: DCPP, DPSP, RRSP or NREG. Enter the code for this plan so a capture fills it in."
+        case .aligned: return "Aligned's portal lists accounts by number. Enter the number or its last four digits so a capture fills it in. Only the last four digits are shown in the app."
+        case .generic: return "Text that appears next to this account's balance on \(inst.name)'s portal page, such as its account number (or last four digits) or its name there. A capture finds it and reads the balance beside it. Long numbers show only their last four digits in the app."
+        }
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        if let a = account {
+            institutionId = a.institutionId; ownerId = a.ownerId; name = a.name; alias = a.alias ?? ""
+            type = a.accountType; bucket = a.taxBucket; match = a.matchText ?? ""
+        } else {
+            institutionId = model.institutions.first?.id ?? 0
+            ownerId = model.owners.first?.id ?? 0
+        }
     }
 
     private func save() {
-        let a = NewAccount(institution: institution, name: name, accountNumber: number, owner: owner, accountType: type, taxBucket: bucket)
-        if model.change({ try $0.createAccount(a) }) { dismiss() }
+        let err: String?
+        if let a = account {
+            err = model.tryChange {
+                try $0.updateAccount(a.id, AccountPatch(alias: alias, name: name, ownerId: ownerId, institutionId: institutionId,
+                                                        accountType: type, taxBucket: bucket, matchText: match))
+            }
+        } else {
+            err = model.tryChange {
+                try $0.createAccount(NewAccount(institutionId: institutionId, ownerId: ownerId, name: name, matchText: match,
+                                                accountType: type, taxBucket: bucket))
+            }
+        }
+        if let err { error = err } else { dismiss() }
     }
 }

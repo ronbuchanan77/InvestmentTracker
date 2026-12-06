@@ -92,6 +92,22 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 - Final check: re-copy the web app's latest `ledger.db` (it will have moved on since phase 1), compare totals, and
   from then on use the Mac app. The web app stays installed as a fallback.
 
+### 7. Distributable (issue #2)
+- **✅ Built 2026-12-05.** Owners, institutions and sign-ins are the user's own data instead of being built in.
+- New ledger file `ledger-v2.db` (schema version 2: `owners`, `institutions`, `sign_ins`; accounts point at an
+  institution and an owner and carry a "find on portal page" match text). The version 1 `ledger.db` is left in place,
+  unread, for rollback. No migration: a new ledger starts empty. The web-app import and parity check are gone.
+- First run opens a Setup Assistant (welcome → owners → institutions → accounts → ready); File ▸ Setup Assistant… reopens it.
+- Accounts page tabs: Accounts · Institutions · Owners. Owners have an optional name on statements (used by the
+  Aligned reader and redacted from diagnostics). Institutions have an optional portal address and any number of
+  sign-ins, each with an optional login ID and owner. An owner or institution with accounts can't be deleted until
+  they are moved; accounts are still deactivated, not deleted.
+- Capture: Sun Life and Aligned keep their tuned readers (chosen by portal address); any other portal is read by each
+  account's match text. Match texts must be unique per institution, and a number may not end another account's number.
+- Owner colours follow each owner's ID, so they don't shift when an owner is deleted.
+- Tested by hand on an empty ledger: setup, adding/editing accounts, a generic capture from a local test page, a year of
+  history in every chart, owner rename/reassign/delete, backup, and refusal of a version 1 backup.
+
 ## Risks
 - **Data drift.** After the one-time copy, months entered in the web app don't appear in the Mac app. Mitigation:
   File ▸ Copy Again from Web App… (with a safety copy) until you switch over.
@@ -103,4 +119,5 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 
 ## Not changing
 - The web app folder, its database, its autostart script and its port 3001.
-- The schema, so backups stay interchangeable.
+- The version 1 ledger (`ledger.db`). Phases 1–6 kept the web app's schema so backups were interchangeable; phase 7
+  changed it, so version 2 backups and version 1 / web app backups don't mix.

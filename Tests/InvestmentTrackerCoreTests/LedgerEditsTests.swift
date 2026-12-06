@@ -3,7 +3,7 @@ import Testing
 @testable import InvestmentTrackerCore
 
 private func seeded() throws -> LedgerService {
-    let L = try LedgerService(path: ":memory:")
+    let L = try seededLedger()
     try L.saveBalances("2026-11", [
         BalanceEntry(accountId: "SUNLIFE-RRSP", cents: 100000),
         BalanceEntry(accountId: "CASH-FOR-INVESTING", cents: 5000),

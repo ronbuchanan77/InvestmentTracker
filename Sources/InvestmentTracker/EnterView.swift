@@ -2,7 +2,7 @@ import AppKit
 import InvestmentTrackerCore
 import SwiftUI
 
-/// One page for the month: three portal captures at the top, every account's balance below.
+/// One page for the month: a tile per portal sign-in at the top, every account's balance below.
 /// A capture only fills the table; nothing is saved until Save, which records typed and captured balances together.
 struct EnterView: View {
     @Environment(AppModel.self) private var model
@@ -146,11 +146,23 @@ struct EnterView: View {
     }
 }
 
-/// The three portal sign-ins. Open one, sign in yourself, and the balances are read as soon as they show.
+/// The portal sign-ins. Open one, sign in yourself, and the balances are read as soon as they show.
 struct CaptureCard: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        if model.profiles.isEmpty {
+            if !model.accounts.isEmpty {
+                Label("To read balances from a website, add its portal address to the institution on the Accounts page (Institutions tab).",
+                      systemImage: "globe")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         Card {
             Text("Capture from portals").font(.title3.weight(.semibold))
             // Side by side when each tile has room for its whole status line; otherwise one full-width row each,
@@ -164,7 +176,7 @@ struct CaptureCard: View {
     }
 
     private func tiles(compact: Bool) -> some View {
-        ForEach(PortalProfile.all) { p in tile(p, compact: compact).frame(maxWidth: .infinity, alignment: .leading) }
+        ForEach(model.profiles) { p in tile(p, compact: compact).frame(maxWidth: .infinity, alignment: .leading) }
     }
 
     /// One institution: its name, status and buttons on one line, or (compact) stacked so three fit side by side.
@@ -211,7 +223,7 @@ struct CaptureCard: View {
             HStack(spacing: 6) {
                 Circle().fill(portal.state == .signedIn ? Theme.good : Theme.warn).frame(width: 8, height: 8)
                 Text(portal.state == .signedIn ? "Signed in · waiting for balances to show" : "Sign in in the portal window")
-                if let d = portal.detected, d != p.institution { Badge("Looks like \(d.label)", warn: true) }
+                if let d = portal.detected, p.reader != .generic, d != p.reader { Badge("Looks like \(d.label)", warn: true) }
             }
         } else if let res {
             HStack(spacing: 6) {
@@ -230,7 +242,16 @@ struct CaptureCard: View {
                 }
             }
         } else {
-            Text("Not captured").foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text("Not captured").foregroundStyle(.secondary)
+                if p.reader == .generic {
+                    let missing = model.unreadableAccounts(p)
+                    if !missing.isEmpty {
+                        Badge("\(missing.count) can't be read", warn: true)
+                            .help("No \"Find on portal page\" text: \(missing.map(\.displayName).joined(separator: ", ")). Add it on the Accounts page, or type these balances below.")
+                    }
+                }
+            }
         }
     }
 }
@@ -241,8 +262,8 @@ struct NewAccountsCard: View {
 
     var body: some View {
         let e = model.enter
-        let pending = PortalProfile.all.flatMap { p in
-            (e.results[p.id]?.rows ?? []).filter { !$0.registered && (e.mapTo[$0.key] ?? "").isEmpty }.map { (p, $0) }
+        let pending = model.profiles.flatMap { p in
+            (e.results[p.id]?.rows ?? []).filter { !$0.registered }.map { (p, $0) }
         }
         if !pending.isEmpty {
             Card {
@@ -256,7 +277,7 @@ struct NewAccountsCard: View {
     private func row(_ p: PortalProfile, _ r: StagingRow) -> some View {
         let e = model.enter
         let form = e.regForm(r)
-        let existing = model.accounts.filter { $0.institution == p.institution.label }
+        let existing = model.accounts.filter { $0.institutionId == p.institutionId }
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(r.name)
@@ -267,12 +288,12 @@ struct NewAccountsCard: View {
                 .textFieldStyle(.roundedBorder).frame(width: 180)
             Picker("Owner", selection: Binding(get: { form.owner }, set: { e.reg[r.key] = (form.name, $0) })) {
                 Text("Choose…").tag("")
-                ForEach(OWNERS, id: \.self) { Text($0).tag($0) }
+                ForEach(model.owners) { Text($0.name).tag($0.name) }
             }
             .frame(width: 140)
             Button("Add Account") { e.register(p, r) }.disabled(form.owner.isEmpty)
             Spacer()
-            Picker("Or it's", selection: Binding(get: { e.mapTo[r.key] ?? "" }, set: { e.map(p, r, to: $0) })) {
+            Picker("Or it's", selection: Binding(get: { "" }, set: { e.map(p, r, to: $0) })) {
                 Text("—").tag("")
                 ForEach(existing) { a in Text(a.displayName).tag(a.id) }
             }

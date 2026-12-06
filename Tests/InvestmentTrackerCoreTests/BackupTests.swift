@@ -10,7 +10,7 @@ private func tempDir() throws -> URL {
 
 @Test func backupWritesARestorableCopyAndRecordsTheDate() throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
-    let L = try LedgerService(path: dir.appendingPathComponent("ledger.db").path)
+    let L = try seededLedger(path: dir.appendingPathComponent("ledger.db").path)
     try L.saveBalances("2026-11", [BalanceEntry(accountId: "SUNLIFE-RRSP", cents: 123)])
     #expect(try L.backupStatus().lastBackupAt == nil)
     let out = dir.appendingPathComponent(Backup.suggestedName())
@@ -39,11 +39,11 @@ private func tempDir() throws -> URL {
     let livePath = dir.appendingPathComponent("ledger.db")
     let backups = dir.appendingPathComponent("backups")
     // The backup to restore: one month at $5.
-    let other = try LedgerService(path: dir.appendingPathComponent("incoming.db").path)
+    let other = try seededLedger(path: dir.appendingPathComponent("incoming.db").path)
     try other.saveBalances("2025-01", [BalanceEntry(accountId: "SUNLIFE-DCPP", cents: 500)])
     other.db.close()
     // The live ledger: one month at $9, with changes still in the WAL.
-    let live = try LedgerService(path: livePath.path)
+    let live = try seededLedger(path: livePath.path)
     try live.saveBalances("2026-11", [BalanceEntry(accountId: "SUNLIFE-RRSP", cents: 900)])
 
     let r = try Backup.restore(from: dir.appendingPathComponent("incoming.db"), replacing: live, backupsDir: backups)
@@ -63,7 +63,7 @@ func restoresAWebAppBackup() throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
     let sample = dir.appendingPathComponent("sample.db")
     try FileManager.default.copyItem(at: URL(fileURLWithPath: ProcessInfo.processInfo.environment["INVESTMENT_TRACKER_RESTORE_SAMPLE"]!), to: sample)
-    let live = try LedgerService(path: dir.appendingPathComponent("ledger.db").path)
+    let live = try seededLedger(path: dir.appendingPathComponent("ledger.db").path)
     let r = try Backup.restore(from: sample, replacing: live, backupsDir: dir.appendingPathComponent("backups"))
     let s = try r.ledger.buildSeries()
     print("RESTORED web backup: \(s.count) months, latest \(s.last?.month ?? "-") \(Fmt.money(s.last?.totalCents))")

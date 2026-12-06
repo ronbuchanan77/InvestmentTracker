@@ -91,11 +91,11 @@ extension LedgerService {
     }
 
     /// Everything on the Settings page, saved together: all of it or none of it.
-    public func saveAllSettings(goals: [AnnualGoal], plan: SavingsPlan, toleranceCents: Int, holderRon: String, holderMel: String) throws {
+    public func saveAllSettings(goals: [AnnualGoal], plan: SavingsPlan, toleranceCents: Int) throws {
         try db.tx {
             try replaceGoals(goals)
             try saveSavingsPlan(plan)
-            try saveSettings(toleranceCents: toleranceCents, holderRon: holderRon, holderMel: holderMel)
+            try saveSettings(toleranceCents: toleranceCents)
         }
     }
 }
