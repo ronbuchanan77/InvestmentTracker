@@ -129,13 +129,14 @@ final class AppModel {
         catch { errorMessage = error.localizedDescription }
     }
 
-    /// Opens the ledger, creating an empty one on first launch. The window then opens the setup assistant on a new one.
+    /// Opens the ledger, creating an empty one on first launch (or, in demo mode, a fresh demo ledger). The window then opens the setup assistant on a new one.
     func open() {
         guard ledger == nil else { return }
         let file = LedgerLocation.ledgerFile
         do {
             try FileManager.default.createDirectory(at: LedgerLocation.appSupportDir, withIntermediateDirectories: true)
-            ledger = try LedgerService(path: file.path)
+            // Demo mode starts from a fresh made-up ledger every launch (#18).
+            ledger = LedgerLocation.isDemo ? try DemoLedger.create(at: file.path) : try LedgerService(path: file.path)
             try reload()
             ledgerMonth = Fmt.currentMonth() // the ledger opens on this month (#5)
         } catch {

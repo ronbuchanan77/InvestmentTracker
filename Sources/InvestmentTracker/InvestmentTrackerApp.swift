@@ -8,7 +8,7 @@ struct InvestmentTrackerApp: App {
     @State private var model = AppModel()
 
     var body: some Scene {
-        Window("Investment Tracker", id: "main") {
+        Window(LedgerLocation.isDemo ? "Investment Tracker — Demo" : "Investment Tracker", id: "main") {
             ContentView()
                 .environment(model)
                 .background(WindowCloseGuard(model: model))
@@ -82,6 +82,7 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
         } detail: {
             VStack(spacing: 0) {
+                DemoBanner()
                 BackupReminder()
                 detail
             }
@@ -100,5 +101,21 @@ struct ContentView: View {
             case .backup: BackupView()
             case .settings: SettingsView()
             }
+    }
+}
+
+/// Shown on every page in demo mode, so made-up figures are never mistaken for real ones.
+struct DemoBanner: View {
+    var body: some View {
+        if LedgerLocation.isDemo {
+            HStack {
+                Image(systemName: "theatermasks.fill").foregroundStyle(Theme.accent)
+                Text("Demo mode: a made-up household's ledger. Your own ledger isn't opened, and changes here are discarded the next time the demo starts.")
+                Spacer()
+            }
+            .font(.callout)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(Theme.accent.opacity(0.12))
+        }
     }
 }
