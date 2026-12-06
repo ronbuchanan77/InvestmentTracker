@@ -87,26 +87,34 @@ struct SettingsView: View {
     var body: some View {
         let saved = model.savedSettings
         let draft = Binding<SettingsDraft>(get: { model.settingsDraft ?? saved }, set: { model.settingsDraft = $0; justSaved = false })
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 SettingsSection(symbol: "flag.checkered", tint: Theme.goal, title: "Annual goals",
                                 subtitle: "The total balance you want at the end of each year. Drawn as the dashed gold goal line on the Net worth chart (1Y and longer) and the Projection chart.") {
                     GoalsSettings(draft: draft)
                 }
+                .id("goals")
                 SettingsSection(symbol: "chart.line.uptrend.xyaxis", tint: Theme.palette[2], title: "Savings plan",
                                 subtitle: "Drives the Savings plan line on the Projection tab: what you add each year, any lump sums, and how fast the balance grows.") {
                     PlanSettings(draft: draft)
                 }
+                .id("plan")
                 SettingsSection(symbol: "globe", tint: Theme.accent, title: "Portal capture",
                                 subtitle: "How captured Sun Life pages are checked. Owners' names as statements print them are set on the Accounts page's Owners tab.") {
                     CaptureSettings(draft: draft)
                 }
+                .id("capture")
                 Text("Settings are saved in the ledger itself, so they travel with every backup.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(20)
             .frame(maxWidth: 860, alignment: .leading)
             .frame(maxWidth: .infinity)
+        }
+        .onChange(of: DemoTour.shared.scrollTo) {
+            if let id = DemoTour.shared.scrollTo { withAnimation(.easeInOut(duration: 0.9)) { proxy.scrollTo(id, anchor: .top) } }
+        }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { saveBar(draft.wrappedValue) }
         .navigationTitle("Settings")
@@ -177,7 +185,7 @@ struct SettingsSection<Content: View, Accessory: View>: View {
                     .frame(width: 32, height: 32)
                     .background(RoundedRectangle(cornerRadius: 8).fill(tint.opacity(0.16)))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.title3.weight(.semibold))
+                    Text(title).font(.title3.weight(.semibold)).demoTarget("settings:\(title)")
                     Text(subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)

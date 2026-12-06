@@ -19,6 +19,7 @@ struct InvestmentTrackerApp: App {
                     // assistant waits until the window is up.
                     try? await Task.sleep(for: .milliseconds(400))
                     model.showSetupIfNeeded()
+                    DemoTour.shared.start(model)
                 }
         }
         .defaultSize(width: 1180, height: 820)
@@ -75,6 +76,7 @@ struct ContentView: View {
                 // .tag must stay the outermost modifier: under another modifier the List can't see it, falls back
                 // to the item's String id, and no longer matches the SidebarItem selection (rows stop responding).
                 Label(s.rawValue, systemImage: s.symbol)
+                    .demoTarget("sidebar:\(s.rawValue)")
                     .badge(model.hasUnsavedEdits(s) ? Text("Unsaved").foregroundStyle(Theme.warn) : nil)
                     .tag(s)
             }
@@ -107,7 +109,7 @@ struct ContentView: View {
 /// Shown on every page in demo mode, so made-up figures are never mistaken for real ones.
 struct DemoBanner: View {
     var body: some View {
-        if LedgerLocation.isDemo {
+        if LedgerLocation.isDemo && !DemoTour.isOn { // the recorded tour's video says it's a demo itself
             HStack {
                 Image(systemName: "theatermasks.fill").foregroundStyle(Theme.accent)
                 Text("Demo mode: a made-up household's ledger. Your own ledger isn't opened, and changes here are discarded the next time the demo starts.")
