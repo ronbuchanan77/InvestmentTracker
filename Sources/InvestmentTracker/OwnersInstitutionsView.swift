@@ -205,7 +205,9 @@ struct InstitutionEditorSheet: View {
             Text(existing == nil ? "Add an institution" : "Edit \(existing!.name)").font(.headline)
             Form {
                 TextField("Name", text: $name, prompt: Text("e.g. Royal Bank, Wealthsimple, Company pension"))
+                    .demoTarget("sheet:inst:name")
                 TextField("Portal address", text: $url, prompt: Text("Optional: the sign-in page, e.g. www.mybank.com/login"))
+                    .demoTarget("sheet:inst:url")
             }
             if !url.trimmingCharacters(in: .whitespaces).isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -216,11 +218,13 @@ struct InstitutionEditorSheet: View {
                         HStack(spacing: 8) {
                             TextField("Login ID", text: $s.loginId, prompt: Text("Login ID (optional)"))
                                 .textFieldStyle(.roundedBorder).frame(width: 200)
+                                .demoTarget("sheet:inst:login")
                             Picker("Owner", selection: $s.ownerId) {
                                 Text("Anyone's").tag(Int64?.none)
                                 ForEach(model.owners) { Text($0.name).tag(Int64?.some($0.id)) }
                             }
                             .frame(width: 170)
+                            .demoTarget("sheet:inst:owner")
                             Button { signIns.removeAll { $0.id == s.id } } label: { Image(systemName: "minus.circle") }
                                 .buttonStyle(.borderless).help("Remove this sign-in")
                                 .accessibilityLabel("Remove sign-in")
@@ -230,6 +234,7 @@ struct InstitutionEditorSheet: View {
                         Label("Add Sign-in", systemImage: "plus")
                     }
                     .buttonStyle(.borderless)
+                    .demoTarget("sheet:inst:addSignIn")
                 }
             }
             if let error {
@@ -241,6 +246,7 @@ struct InstitutionEditorSheet: View {
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(existing == nil ? "Add Institution" : "Save", action: save)
                     .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .demoTarget("sheet:inst:add")
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -249,6 +255,17 @@ struct InstitutionEditorSheet: View {
         .onAppear(perform: load)
         .onChange(of: url) { error = nil }
         .onChange(of: name) { error = nil }
+        .onChange(of: DemoTour.shared.fill) {
+            let f = DemoTour.shared.fill
+            if let v = f["name"] { name = v }
+            if let v = f["url"] { url = v }
+            if f["login"] != nil || f["signinOwner"] != nil, signIns.isEmpty {
+                signIns.append(SignInDraft(savedId: nil, loginId: "", ownerId: nil))
+            }
+            if let v = f["login"] { signIns[0].loginId = v }
+            if let v = f["signinOwner"] { signIns[0].ownerId = model.owners.first { $0.name == v }?.id }
+        }
+        .onChange(of: DemoTour.shared.submit) { save() }
     }
 
     private func load() {

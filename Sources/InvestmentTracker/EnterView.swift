@@ -139,6 +139,7 @@ struct EnterView: View {
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut("s", modifiers: .command)
+            .demoTarget("enter:save")
             .disabled(!e.unset.isEmpty || e.rows.isEmpty || !e.busy.isEmpty)
         }
         .font(.callout)
@@ -194,6 +195,7 @@ struct CaptureCard: View {
                 Button("Close") { portal.stop() }
             } else {
                 Button(res == nil ? "Open Portal" : "Open Again") { e.failure = nil; portal.open(p) }
+                    .demoTarget("open:\(p.id)")
             }
         }
         return Group {

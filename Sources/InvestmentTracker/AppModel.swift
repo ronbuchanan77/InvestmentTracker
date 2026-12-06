@@ -86,6 +86,7 @@ final class AppModel {
         portal.onStable = { [unowned self] profile, payload, parsed in
             self.enter.receive(profile, payload, parsed)
         }
+        if LedgerLocation.isDemo { portal.demoPage = { [unowned self] url in DemoPortal.page(url, self) } }
     }
 
     /// Parses a portal page with the reader its address calls for and the current capture settings.

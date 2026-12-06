@@ -24,6 +24,7 @@ struct AccountsView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(maxWidth: 380)
+            .demoTarget("accounts:tab")
             switch tab {
             case .accounts: AccountsTable(query: query, editing: $editing)
             case .institutions: InstitutionsEditor(editing: $editingInstitution)
@@ -48,6 +49,13 @@ struct AccountsView: View {
                     .help("Add a bank, brokerage or other institution")
             case .owners:
                 EmptyView()
+            }
+        }
+        .onChange(of: DemoTour.shared.sheet) {
+            switch DemoTour.shared.sheet {
+            case "account": editing = .new
+            case "institution": editingInstitution = .new
+            default: break
             }
         }
         .sheet(item: $editing) { AccountEditorSheet(target: $0) }
@@ -283,20 +291,25 @@ struct AccountEditorSheet: View {
                     Picker("Institution", selection: $institutionId) {
                         ForEach(model.institutions) { Text($0.name).tag($0.id) }
                     }
+                        .demoTarget("sheet:acct:institution")
                     Picker("Owner", selection: $ownerId) {
                         ForEach(model.owners) { Text($0.name).tag($0.id) }
                     }
+                        .demoTarget("sheet:acct:owner")
                     TextField("Name", text: $name, prompt: Text("e.g. TFSA, Group RRSP, Chequing"))
+                        .demoTarget("sheet:acct:name")
                     if account != nil {
                         TextField("Alias", text: $alias, prompt: Text("Optional: shown instead of the name"))
                     }
                     TextField("Tax bucket", text: $bucket, prompt: Text("e.g. Registered, TFSA, Non-Registered"))
+                        .demoTarget("sheet:acct:bucket")
                         .textInputSuggestions {
                             ForEach(model.taxBucketSuggestions.filter { bucket.isEmpty || $0.localizedCaseInsensitiveContains(bucket) }, id: \.self) {
                                 Text($0).textInputCompletion($0)
                             }
                         }
                     TextField("Find on portal page", text: $match, prompt: Text(matchPrompt))
+                        .demoTarget("sheet:acct:match")
                 }
                 Text(matchHelp).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -308,6 +321,7 @@ struct AccountEditorSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(account == nil ? "Add Account" : "Save", action: save).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .demoTarget("sheet:acct:add")
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || institution == nil
                               || !model.owners.contains { $0.id == ownerId })
             }
@@ -316,6 +330,15 @@ struct AccountEditorSheet: View {
         .frame(width: 480)
         .onAppear(perform: load)
         .onChange(of: [name, match, bucket]) { error = nil }
+        .onChange(of: DemoTour.shared.fill) {
+            let f = DemoTour.shared.fill
+            if let v = f["institution"], let i = model.institutions.first(where: { $0.name == v }) { institutionId = i.id }
+            if let v = f["owner"], let o = model.owners.first(where: { $0.name == v }) { ownerId = o.id }
+            if let v = f["name"] { name = v }
+            if let v = f["bucket"] { bucket = v }
+            if let v = f["match"] { match = v }
+        }
+        .onChange(of: DemoTour.shared.submit) { save() }
     }
 
     private var matchPrompt: String {

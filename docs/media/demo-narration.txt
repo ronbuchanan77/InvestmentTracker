@@ -1,0 +1,14 @@
+0:00.57  Investment Tracker shows your household's net worth, month by month, over three years, or all time.
+0:07.61  Break it down by owner, by institution, or by tax bucket.
+0:14.53  See how it changed, year over year, or month by month.
+0:19.37  And see where your savings plan will take you.
+0:22.69  Each month, open Enter balances and launch your bank's portal. Your login is filled in for you; just type your password.
+0:31.60  Your balances are read right off the page.
+0:34.49  Do the same for your other portals, type in any balances without one, and save the month.
+0:40.71  Everything is set up on the Accounts page: accounts, institutions, and owners.
+0:47.68  Add an institution with its portal address and your sign-in. Only your login ID is saved, never your password.
+0:56.45  Then add its accounts. The Find on portal page text, such as the account number, is how each balance is found when the portal is read.
+1:06.59  Owners are each person, plus Joint.
+1:09.34  In Settings, set a goal for each year and see whether you met it.
+1:13.20  The savings plan drives the projection, with yearly savings and lump sums.
+1:18.35  And portal capture settings fine-tune how pages are checked.

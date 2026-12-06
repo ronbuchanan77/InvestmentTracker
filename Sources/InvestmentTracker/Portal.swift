@@ -59,6 +59,12 @@ final class Portal: NSObject {
     @ObservationIgnored var parse: ((PortalProfile, PagePayload) -> ParseResult)?
     /// Called when the watcher has seen the same balances twice in a row. The window closes afterwards.
     @ObservationIgnored var onStable: ((PortalProfile, PagePayload, ParseResult) -> Void)?
+    /// Demo mode: the made-up portal pages (DemoPortal), served in place of the demo's `.example` addresses.
+    @ObservationIgnored var demoPage: (@MainActor (URL) -> String)?
+    /// How often the watcher reads the page. The recorded demo tour shortens it.
+    @ObservationIgnored var watchInterval: Duration = .milliseconds(1500)
+    /// Where the portal window opens; nil centers it. The recorded demo tour puts it over the main window.
+    @ObservationIgnored var windowFrame: NSRect?
 
     @ObservationIgnored private var window: NSWindow?
     @ObservationIgnored private var webView: WKWebView?
@@ -90,6 +96,12 @@ final class Portal: NSObject {
         ucc.addUserScript(WKUserScript(source: Self.readerScript(accessId: p.accessId), injectionTime: .atDocumentEnd,
                                        forMainFrameOnly: false, in: world))
 
+        var url = p.url
+        if DemoPortal.handles(url), let demoPage {
+            config.setURLSchemeHandler(DemoPortalSchemeHandler(page: demoPage), forURLScheme: DemoPortal.scheme)
+            url = DemoPortal.local(url)
+        }
+
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.navigationDelegate = self
         wv.uiDelegate = self
@@ -105,14 +117,17 @@ final class Portal: NSObject {
         w.isReleasedWhenClosed = false
         w.contentView = wv
         w.delegate = self
-        w.center()
+        if let windowFrame { w.setFrame(windowFrame, display: false) } else { w.center() }
         w.makeKeyAndOrderFront(nil)
         window = w
 
         note("opening \(p.url.host() ?? "portal")")
-        wv.load(URLRequest(url: p.url))
+        wv.load(URLRequest(url: url))
         startWatcher()
     }
+
+    /// The open portal page, for the recorded demo tour to type into.
+    var demoWebView: WKWebView? { webView }
 
     /// Closes the window and forgets everything read from it.
     func stop() {
@@ -188,7 +203,7 @@ final class Portal: NSObject {
         watchTask = Task { [weak self] in
             var lastSig: String?
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(1500))
+                try? await Task.sleep(for: self?.watchInterval ?? .milliseconds(1500))
                 guard let self, s == self.session, let p = self.profile else { return }
                 guard self.state == .signedIn, let payload = self.currentPayload(), Self.hasAmount(payload),
                       let parsed = self.parse?(p, payload), !parsed.rows.isEmpty,

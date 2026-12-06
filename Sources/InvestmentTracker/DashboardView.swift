@@ -32,6 +32,9 @@ struct DashboardView: View {
             ScrollView { content(latest).padding(Theme.pagePadding) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
                 .navigationTitle("Dashboard")
+                .onChange(of: DemoTour.shared.dim) { if let d = DemoTour.shared.dim { dim = d; hovered = nil } }
+                .onChange(of: DemoTour.shared.range) { if let r = DemoTour.shared.range { range = r; hovered = nil } }
+                .onAppear { if let d = DemoTour.shared.dim { dim = d }; if let r = DemoTour.shared.range { range = r } }
         } else {
             ContentUnavailableView {
                 Label("No balances recorded yet", systemImage: "chart.line.uptrend.xyaxis")
@@ -80,11 +83,13 @@ struct DashboardView: View {
                             ForEach(DashboardTab.allCases) { Text($0.rawValue).tag($0) }
                         }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .demoTarget("dash:tab")
                         Spacer()
                         Picker("Time range", selection: $range) {
                             ForEach(ChartRange.allCases) { Text($0.label).tag($0) }
                         }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .demoTarget("dash:range")
                         .opacity(tab == .projection ? 0 : 1) // the projection always uses the last 3 years
                         .disabled(tab == .projection)
                     }
@@ -96,6 +101,7 @@ struct DashboardView: View {
                             ForEach(ChartDimension.allCases) { Text($0.rawValue).tag($0) }
                         }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .demoTarget("dash:dim")
                         .onChange(of: dim) { isolated = nil; hovered = nil }
                         NetWorthChart(points: visible, dim: dim, keys: keys, shown: shown, goalLine: goalLine,
                                       hovered: $hovered, pinned: $pinned)
