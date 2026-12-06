@@ -2,13 +2,21 @@
 import Foundation
 
 public enum LedgerLocation {
-    /// ~/Library/Application Support/InvestmentTracker, or INVESTMENT_TRACKER_DATA_DIR when set (used to try the app on a scratch copy).
+    /// True when the app was started with `-demo` (or `--demo`): it then opens a made-up ledger (DemoLedger) kept
+    /// in its own folder, and never opens or touches the real one.
+    public static let isDemo = CommandLine.arguments.dropFirst().contains { $0 == "-demo" || $0 == "--demo" }
+
+    /// ~/Library/Application Support/InvestmentTracker, or INVESTMENT_TRACKER_DATA_DIR when set (used to try the app
+    /// on a scratch copy). In demo mode, the `Demo` folder inside it.
     public static var appSupportDir: URL {
+        let base: URL
         if let dir = ProcessInfo.processInfo.environment["INVESTMENT_TRACKER_DATA_DIR"], !dir.isEmpty {
-            return URL(fileURLWithPath: dir, isDirectory: true)
+            base = URL(fileURLWithPath: dir, isDirectory: true)
+        } else {
+            base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("InvestmentTracker", isDirectory: true)
         }
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("InvestmentTracker", isDirectory: true)
+        return isDemo ? base.appendingPathComponent("Demo", isDirectory: true) : base
     }
     /// The app's ledger. Version 2 (issue #2) starts a new file; the first version's `ledger.db` beside it is left
     /// exactly as it was, so going back to that version finds its data.
