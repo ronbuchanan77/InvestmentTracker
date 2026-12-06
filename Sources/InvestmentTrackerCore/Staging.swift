@@ -27,7 +27,7 @@ public struct StagingRow: Identifiable, Sendable, Equatable {
         /// What the reader identified it by (plan code or account number): saved as the new account's match text.
         public let matchText: String
         public let owner: String
-        public let accountType: String
+        /// Guessed from the plan type the reader saw (DCPP → Registered, TFSA → TFSA, …).
         public let taxBucket: String
     }
 }
@@ -100,7 +100,7 @@ extension LedgerService {
                 parsedCents: p.cents, existingCents: existing, priorCents: cur?.priorCents, status: status, flags: flags,
                 suggest: acct != nil ? nil : .init(
                     institutionId: institutionId, name: p.name, matchText: p.match ?? "", owner: p.owner ?? "",
-                    accountType: p.type ?? "Other", taxBucket: bucketForType(p.type)))
+                    taxBucket: bucketForType(p.type)))
         }
 
         let missing = data.rows

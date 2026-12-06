@@ -37,7 +37,6 @@ CREATE TABLE IF NOT EXISTS accounts (
   alias TEXT,
   last4 TEXT,
   match_text TEXT,
-  account_type TEXT NOT NULL,
   tax_bucket TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
@@ -184,6 +183,10 @@ public final class LedgerService: @unchecked Sendable {
             throw LedgerError(400, "This ledger was made by an earlier version of Investment Tracker, which this version can't open.")
         }
         try db.exec(SCHEMA)
+        // Early version 2 ledgers had an account type beside the tax bucket; it was dropped as redundant.
+        if try db.all("PRAGMA table_info(accounts)").contains(where: { $0.string("name") == "account_type" }) {
+            try db.exec("ALTER TABLE accounts DROP COLUMN account_type;")
+        }
         try db.exec("PRAGMA user_version = \(SCHEMA_VERSION);")
         if try db.get("SELECT 1 AS x FROM settings WHERE key='db_created_at'") == nil {
             try db.run("INSERT INTO settings (key, value) VALUES ('db_created_at', ?)", isoNow())
@@ -383,9 +386,9 @@ public final class LedgerService: @unchecked Sendable {
         }
         let id = UUID().uuidString
         try db.run(
-            "INSERT INTO accounts (id, institution_id, owner_id, name, last4, match_text, account_type, tax_bucket, sort_order) VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO accounts (id, institution_id, owner_id, name, last4, match_text, tax_bucket, sort_order) VALUES (?,?,?,?,?,?,?,?)",
             id, b.institutionId, b.ownerId, name, last4(of: match), match,
-            cleanText(b.accountType) ?? "Other", cleanText(b.taxBucket) ?? "Unassigned", try nextSort("accounts"))
+            cleanText(b.taxBucket) ?? "Unassigned", try nextSort("accounts"))
         return try requireAccount(id)
     }
 
@@ -401,10 +404,6 @@ public final class LedgerService: @unchecked Sendable {
         }
         if let o = b.ownerId { _ = try requireOwner(o); put("owner_id", o) }
         if let i = b.institutionId { _ = try requireInstitution(i); put("institution_id", i) }
-        if let t0 = b.accountType {
-            guard let t = cleanText(t0) else { throw LedgerError(400, "Type cannot be empty.") }
-            put("account_type", t)
-        }
         if let t0 = b.taxBucket {
             guard let t = cleanText(t0) else { throw LedgerError(400, "Tax bucket cannot be empty.") }
             put("tax_bucket", t)

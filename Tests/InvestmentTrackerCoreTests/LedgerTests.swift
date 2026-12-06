@@ -114,7 +114,7 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
 @Test func createAccountChecksOwnerInstitutionNameAndMatchText() throws {
     let L = try fresh()
     let a = try L.createAccount(NewAccount(institutionId: Fixture.aligned, ownerId: Fixture.ron, name: " Ron  TFSA ",
-                                           matchText: "123-456-7890", accountType: "TFSA", taxBucket: "TFSA"))
+                                           matchText: "123-456-7890", taxBucket: "TFSA"))
     #expect(a.name == "Ron TFSA" && a.owner == "Ron" && a.institution == "Aligned")
     #expect(a.last4 == "7890" && a.matchText == "123-456-7890")
     #expect(UUID(uuidString: a.id) != nil)
@@ -132,7 +132,7 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
     expectError("Enter the account's name") { try L.createAccount(NewAccount(institutionId: Fixture.aligned, ownerId: Fixture.ron, name: "  ")) }
     // Defaults when type and bucket are left empty; a label match text has no last four digits.
     let c = try L.createAccount(NewAccount(institutionId: Fixture.cashPool, ownerId: Fixture.joint, name: "Emergency fund", matchText: "(DCPP)"))
-    #expect(c.accountType == "Other" && c.taxBucket == "Unassigned" && c.last4 == nil)
+    #expect(c.taxBucket == "Unassigned" && c.last4 == nil)
 }
 
 @Test func inactiveAccountsStayInHistoryButAreNotExpected() throws {

@@ -86,9 +86,9 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
     // Moving to another institution checks the match text there, and keeps it.
     try addAligned(L, id: "AL-1", number: "ACCT 99887766", owner: Fixture.ron)
     expectError("already uses") { try L.updateAccount("SUNLIFE-RRSP", AccountPatch(institutionId: Fixture.aligned)) }
-    a = try L.updateAccount("SUNLIFE-NREG", AccountPatch(institutionId: Fixture.aligned, accountType: "Cash"))
-    #expect(a.institution == "Aligned" && a.matchText == "(NREG)" && a.accountType == "Cash")
-    expectError("Type cannot be empty") { try L.updateAccount("SUNLIFE-NREG", AccountPatch(accountType: " ")) }
+    a = try L.updateAccount("SUNLIFE-NREG", AccountPatch(institutionId: Fixture.aligned, taxBucket: "Cash"))
+    #expect(a.institution == "Aligned" && a.matchText == "(NREG)" && a.taxBucket == "Cash")
+    expectError("Tax bucket cannot be empty") { try L.updateAccount("SUNLIFE-NREG", AccountPatch(taxBucket: " ")) }
     // A number that ends another account's number would find both, so it's refused either way round.
     func add(_ number: String, _ owner: Int64) throws {
         try L.createAccount(NewAccount(institutionId: Fixture.aligned, ownerId: owner, name: "Acct \(number)", matchText: number))
@@ -230,4 +230,23 @@ private let accts = [
     }
     do { try Backup.validate(old); Issue.record("expected a refusal") }
     catch { #expect(error.localizedDescription.contains("earlier version")) }
+}
+
+@Test func earlyVersion2LedgerLosesItsAccountType() throws {
+    // Ledgers made before the account type was dropped open fine, keep their accounts, and accept new ones.
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let path = dir.appendingPathComponent("ledger-v2.db").path
+    do {
+        let L = try LedgerService(path: path)
+        let o = try L.createOwner(name: "Alex"), i = try L.createInstitution(name: "Bank")
+        try L.db.exec("ALTER TABLE accounts ADD COLUMN account_type TEXT NOT NULL DEFAULT 'Other';")
+        try L.db.run("INSERT INTO accounts (id, institution_id, owner_id, name, account_type, tax_bucket) VALUES ('A', ?, ?, 'Old', 'RRSP', 'Registered')", i.id, o.id)
+    }
+    let L = try LedgerService(path: path)
+    #expect(try L.db.all("PRAGMA table_info(accounts)").allSatisfy { $0.string("name") != "account_type" })
+    #expect(try L.listAccounts().map(\.name) == ["Old"])
+    try L.createAccount(NewAccount(institutionId: L.listInstitutions()[0].id, ownerId: L.listOwners()[0].id, name: "New"))
+    #expect(try L.listAccounts().count == 2)
 }

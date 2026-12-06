@@ -36,11 +36,11 @@ struct DashboardView: View {
             ContentUnavailableView {
                 Label("No balances recorded yet", systemImage: "chart.line.uptrend.xyaxis")
             } description: {
-                if model.accounts.isEmpty {
+                if model.owners.isEmpty || model.institutions.isEmpty {
                     Text("Start by adding who owns the accounts, where they're held, and the accounts themselves.")
                 }
             } actions: {
-                if model.accounts.isEmpty {
+                if model.owners.isEmpty || model.institutions.isEmpty {
                     Button("Set Up Investment Tracker…") { model.showingSetup = true }.buttonStyle(.borderedProminent)
                 } else {
                     Button("Enter your first month") { model.section = .enter }.buttonStyle(.borderedProminent)

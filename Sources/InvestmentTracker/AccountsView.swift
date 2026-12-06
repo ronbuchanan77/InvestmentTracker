@@ -64,12 +64,12 @@ struct AccountsTable: View {
     let query: String
     @Binding var editing: AccountEditorSheet.Target?
 
-    /// Accounts matching the search box (name, alias, institution, type, owner, bucket or last four digits).
+    /// Accounts matching the search box (name, alias, institution, owner, bucket or last four digits).
     private var shown: [Account] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return model.accounts }
         return model.accounts.filter { a in
-            [a.name, a.alias ?? "", a.institution, a.accountType, a.owner, a.taxBucket, a.last4 ?? ""]
+            [a.name, a.alias ?? "", a.institution, a.owner, a.taxBucket, a.last4 ?? ""]
                 .contains { $0.localizedCaseInsensitiveContains(q) }
         }
     }
@@ -108,10 +108,6 @@ struct AccountsTable: View {
                 .help(a.matchText.map { "Found on the portal page by \"\(maskedMatchText($0) ?? "")\"" } ?? "")
             }
             .width(min: 140, ideal: 200)
-            TableColumn("Type") { a in
-                Text(a.accountType).foregroundStyle(.secondary).opacity(a.active ? 1 : 0.55)
-            }
-            .width(min: 50, ideal: 70)
             TableColumn("Alias") { a in
                 CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(a.name)") { v in
                     model.change { try $0.updateAccount(a.id, AccountPatch(alias: v)) }
@@ -207,12 +203,6 @@ extension AppModel {
         var seen = Set<String>()
         return (SUGGESTED_TAX_BUCKETS + accounts.map(\.taxBucket)).filter { seen.insert($0.lowercased()).inserted }
     }
-    /// Account types already in use, to suggest.
-    var accountTypeSuggestions: [String] {
-        var seen = Set<String>()
-        return (["RRSP", "TFSA", "RESP", "LIRA", "Non-Registered", "Cash"] + accounts.map(\.accountType))
-            .filter { seen.insert($0.lowercased()).inserted }
-    }
 
     /// Runs a change and reloads. Returns the error's text instead of showing the app's alert, for a sheet that
     /// shows it next to the field.
@@ -271,7 +261,6 @@ struct AccountEditorSheet: View {
     @State private var ownerId: Int64 = 0
     @State private var name = ""
     @State private var alias = ""
-    @State private var type = ""
     @State private var bucket = ""
     @State private var match = ""
     @State private var error: String?
@@ -301,12 +290,6 @@ struct AccountEditorSheet: View {
                     if account != nil {
                         TextField("Alias", text: $alias, prompt: Text("Optional: shown instead of the name"))
                     }
-                    TextField("Type", text: $type, prompt: Text("e.g. RRSP, TFSA, Cash"))
-                        .textInputSuggestions {
-                            ForEach(model.accountTypeSuggestions.filter { type.isEmpty || $0.localizedCaseInsensitiveContains(type) }, id: \.self) {
-                                Text($0).textInputCompletion($0)
-                            }
-                        }
                     TextField("Tax bucket", text: $bucket, prompt: Text("e.g. Registered, TFSA, Non-Registered"))
                         .textInputSuggestions {
                             ForEach(model.taxBucketSuggestions.filter { bucket.isEmpty || $0.localizedCaseInsensitiveContains(bucket) }, id: \.self) {
@@ -332,7 +315,7 @@ struct AccountEditorSheet: View {
         .padding(20)
         .frame(width: 480)
         .onAppear(perform: load)
-        .onChange(of: [name, match, type, bucket]) { error = nil }
+        .onChange(of: [name, match, bucket]) { error = nil }
     }
 
     private var matchPrompt: String {
@@ -360,7 +343,7 @@ struct AccountEditorSheet: View {
         loaded = true
         if let a = account {
             institutionId = a.institutionId; ownerId = a.ownerId; name = a.name; alias = a.alias ?? ""
-            type = a.accountType; bucket = a.taxBucket; match = a.matchText ?? ""
+            bucket = a.taxBucket; match = a.matchText ?? ""
         } else {
             institutionId = model.institutions.first?.id ?? 0
             ownerId = model.owners.first?.id ?? 0
@@ -372,12 +355,12 @@ struct AccountEditorSheet: View {
         if let a = account {
             err = model.tryChange {
                 try $0.updateAccount(a.id, AccountPatch(alias: alias, name: name, ownerId: ownerId, institutionId: institutionId,
-                                                        accountType: type, taxBucket: bucket, matchText: match))
+                                                        taxBucket: bucket, matchText: match))
             }
         } else {
             err = model.tryChange {
                 try $0.createAccount(NewAccount(institutionId: institutionId, ownerId: ownerId, name: name, matchText: match,
-                                                accountType: type, taxBucket: bucket))
+                                                taxBucket: bucket))
             }
         }
         if let err { error = err } else { dismiss() }

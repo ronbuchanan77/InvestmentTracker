@@ -276,7 +276,7 @@ struct NewAccountsCard: View {
 
     private func row(_ p: PortalProfile, _ r: StagingRow) -> some View {
         let e = model.enter
-        let form = e.regForm(r)
+        let form = e.regForm(r, p)
         let existing = model.accounts.filter { $0.institutionId == p.institutionId }
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {

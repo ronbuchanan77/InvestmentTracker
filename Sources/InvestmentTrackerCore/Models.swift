@@ -93,7 +93,6 @@ public struct Account: Identifiable, Hashable, Sendable {
     public var ownerId: Int64
     /// The owner's name (joined from `owners`).
     public var owner: String
-    public var accountType: String
     public var taxBucket: String
     public var sortOrder: Int
     public var active: Bool
@@ -112,7 +111,6 @@ public struct Account: Identifiable, Hashable, Sendable {
         matchText = r.string("match_text")
         ownerId = r.int("owner_id") ?? 0
         owner = r.string("owner") ?? ""
-        accountType = r.string("account_type") ?? ""
         taxBucket = r.string("tax_bucket") ?? ""
         sortOrder = Int(r.int("sort_order") ?? 0)
         active = (r.int("active") ?? 1) != 0
@@ -208,12 +206,10 @@ public struct NewAccount: Sendable {
     public var name: String
     /// Text that finds this account on the portal page (account number, or a label); optional.
     public var matchText: String?
-    public var accountType: String?
     public var taxBucket: String?
-    public init(institutionId: Int64, ownerId: Int64, name: String, matchText: String? = nil,
-                accountType: String? = nil, taxBucket: String? = nil) {
+    public init(institutionId: Int64, ownerId: Int64, name: String, matchText: String? = nil, taxBucket: String? = nil) {
         self.institutionId = institutionId; self.ownerId = ownerId; self.name = name; self.matchText = matchText
-        self.accountType = accountType; self.taxBucket = taxBucket
+        self.taxBucket = taxBucket
     }
 }
 
@@ -223,16 +219,15 @@ public struct AccountPatch: Sendable {
     public var name: String?
     public var ownerId: Int64?
     public var institutionId: Int64?
-    public var accountType: String?
     public var taxBucket: String?
     public var matchText: String?
     public var active: Bool?
     public var sortOrder: Int?
     public init(alias: String? = nil, name: String? = nil, ownerId: Int64? = nil, institutionId: Int64? = nil,
-                accountType: String? = nil, taxBucket: String? = nil, matchText: String? = nil,
+                taxBucket: String? = nil, matchText: String? = nil,
                 active: Bool? = nil, sortOrder: Int? = nil) {
         self.alias = alias; self.name = name; self.ownerId = ownerId; self.institutionId = institutionId
-        self.accountType = accountType; self.taxBucket = taxBucket; self.matchText = matchText
+        self.taxBucket = taxBucket; self.matchText = matchText
         self.active = active; self.sortOrder = sortOrder
     }
 }

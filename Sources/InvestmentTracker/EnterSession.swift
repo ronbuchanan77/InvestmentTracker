@@ -112,20 +112,26 @@ final class EnterSession {
         }
     }
 
-    func regForm(_ r: StagingRow) -> (name: String, owner: String) {
-        reg[r.key] ?? (r.suggest?.name ?? r.name, r.suggest?.owner ?? "")
+    /// The name and owner offered for a new account: the owner the page named, else the sign-in's owner, else the
+    /// only owner there is.
+    func regForm(_ r: StagingRow, _ profile: PortalProfile) -> (name: String, owner: String) {
+        if let f = reg[r.key] { return f }
+        let owners = model?.owners.map(\.name) ?? []
+        let owner = [r.suggest?.owner, profile.owner, owners.count == 1 ? owners[0] : nil]
+            .compactMap { $0 }.first { owners.contains($0) } ?? ""
+        return (r.suggest?.name ?? r.name, owner)
     }
 
     /// Registers an account the portal showed that the ledger didn't know, then re-stages that capture.
     /// What the reader identified it by becomes the account's match text, so the next capture knows it.
     func register(_ profile: PortalProfile, _ r: StagingRow) {
         guard let s = r.suggest, let model else { return }
-        let f = regForm(r)
+        let f = regForm(r, profile)
         guard let owner = model.owners.first(where: { $0.name == f.owner }) else {
             failure = Failure(text: "Choose an owner before adding the account."); return
         }
         let a = NewAccount(institutionId: s.institutionId, ownerId: owner.id, name: f.name, matchText: s.matchText,
-                           accountType: s.accountType, taxBucket: s.taxBucket)
+                           taxBucket: s.taxBucket)
         guard model.change({ try $0.createAccount(a) }) else { return }
         refreshRows()
         restage(profile)

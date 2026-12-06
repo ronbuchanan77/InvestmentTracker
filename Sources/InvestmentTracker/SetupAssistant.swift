@@ -77,12 +77,14 @@ struct SetupAssistant: View {
             header("Where are the accounts held?", "Add each bank, brokerage, pension plan or other institution. Add at least one to continue.")
             InstitutionsEditor(editing: $editingInstitution, embedded: true)
         case .accounts:
-            header("Which accounts do you want to track?", "Add each account. Give it the text that finds it on its portal page so captures can fill its balance in.")
+            header("Which accounts do you want to track?", "Add them here, or skip this step: when you capture a Sun Life or Aligned portal, each account it lists that isn't here yet is offered to add in one click. Accounts at any other portal, or with no portal, need adding here or on the Accounts page, with the text that finds them on the portal page.")
             accountsList
         case .done:
             Text("You're set up").font(.title.weight(.semibold))
             Text("\(count(model.owners.count, "owner")), \(count(model.institutions.count, "institution")) and \(count(model.accounts.count, "account")).")
-            Text("Next, enter this month's balances: open a portal to have them read for you, or type them in. Back up from File ▸ Back Up… once you have a few months in.")
+            Text(model.accounts.isEmpty
+                 ? "Next, open a portal on Enter balances and sign in: the accounts it finds are offered to add. Accounts can also be added on the Accounts page. Back up from File ▸ Back Up… once you have a few months in."
+                 : "Next, enter this month's balances: open a portal to have them read for you, or type them in. Back up from File ▸ Back Up… once you have a few months in.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -96,7 +98,7 @@ struct SetupAssistant: View {
                     TableColumn("Institution") { a in InstitutionPill(a.institution) }.width(min: 90, ideal: 120)
                     TableColumn("Account") { a in Text(a.name) }.width(min: 120, ideal: 180)
                     TableColumn("Owner") { a in Text(a.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(a.owner)) }.width(70)
-                    TableColumn("Type") { a in Text(a.accountType).foregroundStyle(.secondary) }.width(min: 60, ideal: 80)
+                    TableColumn("Tax bucket") { a in Text(a.taxBucket).foregroundStyle(.secondary) }.width(min: 80, ideal: 110)
                     TableColumn("Found by") { a in Text(maskedMatchText(a.matchText) ?? "—").foregroundStyle(.secondary) }.width(min: 70, ideal: 90)
                     TableColumn("") { a in Button("Edit") { editingAccount = .edit(a.id) } }.width(44)
                 }
@@ -136,7 +138,6 @@ struct SetupAssistant: View {
         switch step {
         case .owners where model.owners.isEmpty: "Add an owner to continue."
         case .institutions where model.institutions.isEmpty: "Add an institution to continue."
-        case .accounts where model.accounts.isEmpty: "Add an account to continue."
         default: nil
         }
     }

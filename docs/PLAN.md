@@ -97,7 +97,11 @@ against the Swift code, which is how we know the rewrite gives the same answers.
 - New ledger file `ledger-v2.db` (schema version 2: `owners`, `institutions`, `sign_ins`; accounts point at an
   institution and an owner and carry a "find on portal page" match text). The version 1 `ledger.db` is left in place,
   unread, for rollback. No migration: a new ledger starts empty. The web-app import and parity check are gone.
-- First run opens a Setup Assistant (welcome → owners → institutions → accounts → ready); File ▸ Setup Assistant… reopens it.
+- First run opens a Setup Assistant (welcome → owners → institutions → accounts → ready); File ▸ Setup Assistant… reopens it The accounts
+  step is optional: a Sun Life or Aligned capture offers each account it finds that isn't in the ledger yet, with its
+  owner and tax bucket filled in. Other portals' accounts are added by hand with their match text.
+- Accounts have a tax bucket but no separate account type (it duplicated the bucket); ledgers made before that change
+  drop the column when opened.
 - Accounts page tabs: Accounts · Institutions · Owners. Owners have an optional name on statements (used by the
   Aligned reader and redacted from diagnostics). Institutions have an optional portal address and any number of
   sign-ins, each with an optional login ID and owner. An owner or institution with accounts can't be deleted until

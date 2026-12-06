@@ -21,17 +21,17 @@ func seededLedger(path: String = ":memory:") throws -> LedgerService {
         }
         try L.db.run("INSERT INTO sign_ins (institution_id, login_id, owner_id) VALUES (?, 'RONLOGIN', ?), (?, 'MELLOGIN', ?)",
                      Fixture.aligned, Fixture.ron, Fixture.aligned, Fixture.mel)
-        let seed: [(String, Int64, String, Int64, String, String, Int, String?)] = [
-            ("SUNLIFE-DCPP", Fixture.sunLife, "Sun Life DCPP", Fixture.ron, "DCPP", "Registered", 10, "(DCPP)"),
-            ("SUNLIFE-DPSP", Fixture.sunLife, "Sun Life DPSP", Fixture.ron, "DPSP", "Registered", 11, "(DPSP)"),
-            ("SUNLIFE-RRSP", Fixture.sunLife, "Sun Life RRSP", Fixture.ron, "RRSP", "Registered", 12, "(RRSP)"),
-            ("SUNLIFE-NREG", Fixture.sunLife, "Sun Life NREG", Fixture.ron, "NREG", "Non-Registered", 13, "(NREG)"),
-            ("MANULIFE-MEL-RRSP", Fixture.manulife, "Mel - Manulife RRSP", Fixture.mel, "RRSP", "Registered", 30, nil),
-            ("CASH-FOR-INVESTING", Fixture.cashPool, "Cash for Investing", Fixture.joint, "Cash", "Non-Registered", 40, nil),
+        let seed: [(String, Int64, String, Int64, String, Int, String?)] = [
+            ("SUNLIFE-DCPP", Fixture.sunLife, "Sun Life DCPP", Fixture.ron, "Registered", 10, "(DCPP)"),
+            ("SUNLIFE-DPSP", Fixture.sunLife, "Sun Life DPSP", Fixture.ron, "Registered", 11, "(DPSP)"),
+            ("SUNLIFE-RRSP", Fixture.sunLife, "Sun Life RRSP", Fixture.ron, "Registered", 12, "(RRSP)"),
+            ("SUNLIFE-NREG", Fixture.sunLife, "Sun Life NREG", Fixture.ron, "Non-Registered", 13, "(NREG)"),
+            ("MANULIFE-MEL-RRSP", Fixture.manulife, "Mel - Manulife RRSP", Fixture.mel, "Registered", 30, nil),
+            ("CASH-FOR-INVESTING", Fixture.cashPool, "Cash for Investing", Fixture.joint, "Non-Registered", 40, nil),
         ]
         for s in seed {
-            try L.db.run("INSERT INTO accounts (id, institution_id, name, owner_id, account_type, tax_bucket, sort_order, match_text) VALUES (?,?,?,?,?,?,?,?)",
-                         s.0, s.1, s.2, s.3, s.4, s.5, s.6, s.7)
+            try L.db.run("INSERT INTO accounts (id, institution_id, name, owner_id, tax_bucket, sort_order, match_text) VALUES (?,?,?,?,?,?,?)",
+                         s.0, s.1, s.2, s.3, s.4, s.5, s.6)
         }
     }
     return L
@@ -39,6 +39,6 @@ func seededLedger(path: String = ":memory:") throws -> LedgerService {
 
 /// Adds an Aligned account with a fixed ID, found on the page by its account number.
 func addAligned(_ L: LedgerService, id: String, number: String, owner: Int64, name: String? = nil) throws {
-    try L.db.run("INSERT INTO accounts (id, institution_id, name, last4, match_text, owner_id, account_type, tax_bucket) VALUES (?,?,?,?,?,?,'RRSP','Registered')",
+    try L.db.run("INSERT INTO accounts (id, institution_id, name, last4, match_text, owner_id, tax_bucket) VALUES (?,?,?,?,?,?,'Registered')",
                  id, Fixture.aligned, name ?? "Acct \(number.suffix(4))", String(number.suffix(4)), number, owner)
 }
