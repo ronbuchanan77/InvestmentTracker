@@ -190,6 +190,50 @@ final class AppModel {
     func month(_ m: String) -> MonthData? { attempt { try $0.getMonth(m) } }
     func audit(_ m: String, _ accountId: String) -> [AuditEntry] { attempt { try $0.getAudit(m, accountId) } ?? [] }
 
+    // ----- bulk load of past balances (#19) -----
+
+    /// A checked CSV waiting for the user to confirm loading it.
+    var pendingBulkImport: (file: String, plan: BulkImport.Plan)?
+
+    /// Asks where to save, then writes an empty template for the accounts set up now. Returns the file written.
+    @discardableResult
+    func exportBulkTemplate() -> URL? {
+        let panel = NSSavePanel()
+        panel.title = "Export Bulk Load Template"
+        panel.nameFieldStringValue = "balances-template.csv"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        let csv = BulkImport.template(accounts: accounts, months: BulkImport.defaultMonths(before: Fmt.currentMonth()))
+        do { try csv.write(to: url, atomically: true, encoding: .utf8); return url }
+        catch { errorMessage = error.localizedDescription; return nil }
+    }
+
+    /// Asks for a filled-in template and checks it. Problems show in the alert; a clean file waits in `pendingBulkImport`.
+    func chooseBulkImportFile() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose a Filled-in Template"
+        panel.allowedContentTypes = [.commaSeparatedText, .plainText]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            guard let plan = attempt({ try $0.planBulkImport(text) }) else { return }
+            if plan.canSave { pendingBulkImport = (url.lastPathComponent, plan) }
+            else { errorMessage = "Nothing was loaded.\n" + plan.errors.joined(separator: "\n") }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Saves the confirmed file. Returns how many balances were added or changed.
+    @discardableResult
+    func commitBulkImport() -> Int? {
+        guard let plan = pendingBulkImport?.plan else { return nil }
+        pendingBulkImport = nil
+        var saved: Int?
+        change { saved = try $0.commitBulkImport(plan) }
+        return saved
+    }
+
     // ----- backup & restore -----
 
     /// Asks where to save, then writes the backup. Returns the file written, or nil if cancelled or failed.

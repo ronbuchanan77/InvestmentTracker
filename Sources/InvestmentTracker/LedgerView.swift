@@ -15,6 +15,16 @@ struct LedgerView: View {
         .navigationTitle("Ledger")
         .task(id: "\(model.ledgerMonth)|\(model.revision)") { data = model.month(model.ledgerMonth) }
         .onChange(of: model.ledgerMonth) { justSaved = false }
+        .confirmationDialog(
+            "Load balances from “\(model.pendingBulkImport?.file ?? "")”?",
+            isPresented: Binding(get: { model.pendingBulkImport != nil }, set: { if !$0 { model.pendingBulkImport = nil } }),
+            presenting: model.pendingBulkImport
+        ) { _ in
+            Button("Load Balances") { model.commitBulkImport() }
+        } message: { p in
+            let q = p.plan
+            Text("\(q.months.count) months: \(q.added) new, \(q.changed) replacing a different amount, \(q.unchanged) already the same. Replaced amounts are kept in each balance's history.")
+        }
     }
 
     /// The shown month's unsaved edits, by account ID.
@@ -27,6 +37,12 @@ struct LedgerView: View {
                 Text(Fmt.monthLabel(model.ledgerMonth)).font(.title2.weight(.semibold))
                 Text("Snapshot date \(data?.snapshotDate ?? "—")").foregroundStyle(.secondary)
                 Spacer()
+                Menu("Bulk Load", systemImage: "square.and.arrow.down.on.square") {
+                    Button("Export Empty CSV Template…") { model.exportBulkTemplate() }
+                    Button("Load Filled-in CSV…") { model.chooseBulkImportFile() }
+                }
+                .fixedSize()
+                .help("Fill in many past months at once from a spreadsheet")
                 monthSelector
             }
 
