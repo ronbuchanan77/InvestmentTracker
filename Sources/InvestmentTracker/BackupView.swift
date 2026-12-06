@@ -10,7 +10,7 @@ struct BackupView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Your ledger is one file on this Mac. Nothing is sent anywhere, so a backup file is your only copy if the disk fails. Backups from the web app and this app are interchangeable.")
+                Text("Your ledger is one file on this Mac. Nothing is sent anywhere, so a backup file is your only copy if the disk fails. Backups made by the first version of Investment Tracker can't be restored into this one.")
                     .font(.callout).foregroundStyle(.secondary)
 
                 if let notice {
@@ -82,10 +82,21 @@ struct BackupView: View {
         }
     }
 
+    /// The day of a stored UTC timestamp, in this Mac's time zone (an evening backup is still "today").
+    private func localDay(_ iso: String) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let d = f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return String(iso.prefix(10)) }
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyy-MM-dd"
+        return day.string(from: d)
+    }
+
     private var statusText: String {
         guard let s = model.backupStatus else { return "" }
         if let last = s.lastBackupAt {
-            return "Last backup: \(String(last.prefix(10))) (\(s.daysSince ?? 0) day\(s.daysSince == 1 ? "" : "s") ago)."
+            return "Last backup: \(localDay(last)) (\(s.daysSince ?? 0) day\(s.daysSince == 1 ? "" : "s") ago)."
         }
         return "No backup has been made yet."
     }

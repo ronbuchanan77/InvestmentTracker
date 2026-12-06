@@ -1,5 +1,5 @@
-// Backup and restore, ported from the web app's /api/backup and /api/restore.
-// Backup files are plain ledger databases, so either app can restore the other's.
+// Backup and restore. Backup files are plain ledger databases. Only ledgers made by this version (schema 2, with
+// owners and institutions of the user's own) restore; the first version's files are refused with an explanation.
 import Foundation
 
 public enum Backup {
@@ -48,6 +48,9 @@ public enum Backup {
             let tables = Set(try probe.all("SELECT name FROM sqlite_master WHERE type='table'").compactMap { $0.string("name") })
             for t in ["accounts", "snapshots", "balances"] where !tables.contains(t) {
                 throw LedgerError(400, "This does not look like a ledger backup (missing table \"\(t)\").")
+            }
+            if try isVersion1Ledger(probe) || !tables.contains("owners") || !tables.contains("institutions") {
+                throw LedgerError(400, "This backup was made by an earlier version of Investment Tracker, which kept owners and institutions differently. It can't be restored into this version.")
             }
         } catch let e as LedgerError { throw e }
         catch { throw LedgerError(400, "Could not read that file as a ledger database.") }

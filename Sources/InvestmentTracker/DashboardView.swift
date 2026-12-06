@@ -17,7 +17,6 @@ struct DashboardView: View {
     @State private var isolated: String?
     @State private var pinned: String?
     @State private var hovered: String?
-    @State private var importNoticeDismissed = false
     /// Height of the visible page, and of everything above and around the chart, so the chart can take the rest.
     @State private var viewportHeight: CGFloat = 0
     @State private var reserved: CGFloat = 240
@@ -36,8 +35,16 @@ struct DashboardView: View {
         } else {
             ContentUnavailableView {
                 Label("No balances recorded yet", systemImage: "chart.line.uptrend.xyaxis")
+            } description: {
+                if model.owners.isEmpty || model.institutions.isEmpty {
+                    Text("Start by adding who owns the accounts, where they're held, and the accounts themselves.")
+                }
             } actions: {
-                Button("Enter your first month") { model.section = .enter }.buttonStyle(.borderedProminent)
+                if model.owners.isEmpty || model.institutions.isEmpty {
+                    Button("Set Up Investment Tracker…") { model.showingSetup = true }.buttonStyle(.borderedProminent)
+                } else {
+                    Button("Enter your first month") { model.section = .enter }.buttonStyle(.borderedProminent)
+                }
             }
             .navigationTitle("Dashboard")
         }
@@ -46,7 +53,7 @@ struct DashboardView: View {
     @ViewBuilder
     private func content(_ latest: SeriesPoint) -> some View {
         let visible = range.slice(model.series)
-        let keys = dim.keys(in: visible)
+        let keys = dim.keys(in: visible, ownerOrder: Theme.ownerOrder)
         let shown = isolated.map { keys.contains($0) ? [$0] : keys } ?? keys
         let goalLine = netWorthGoalLine(visible)
         let thisYear = model.goals.first { $0.month.prefix(4) == latest.month.prefix(4) }
@@ -54,17 +61,6 @@ struct DashboardView: View {
 
         VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
             VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
-                if let r = model.importReport, !importNoticeDismissed {
-                    HStack {
-                        Label("Copied your ledger from the web app: \(r.months) months, \(r.balances) balances, every month's total checked.",
-                              systemImage: "checkmark.seal")
-                        Spacer()
-                        Button("Dismiss") { importNoticeDismissed = true }.buttonStyle(.borderless)
-                    }
-                    .font(.callout).padding(10)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.good.opacity(0.12)))
-                }
-
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         Text(Fmt.money(latest.totalCents, decimals: false))

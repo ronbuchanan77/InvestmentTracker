@@ -79,7 +79,7 @@ private func growing(_ count: Int, from start: Double, monthly: Double) -> [Seri
     let plan = SavingsPlan(yearlyReturn: 0.065, standardYearlyCents: 6_000_000,
                            years: [PlanYear(year: 2030, regularCents: 0, lumpCents: 20_000_000, lumpMonth: 9)], horizonYears: 10)
     try l.saveAllSettings(goals: [AnnualGoal(year: 2030, cents: 300_000_000)], plan: plan,
-                          toleranceCents: 5, holderRon: "R", holderMel: "M")
+                          toleranceCents: 5)
     #expect(try l.savingsPlan() == plan)
     #expect(try l.annualGoals() == [AnnualGoal(year: 2030, cents: 300_000_000)])
 
@@ -87,7 +87,7 @@ private func growing(_ count: Int, from start: Double, monthly: Double) -> [Seri
     var bad = plan
     bad.yearlyReturn = 2
     #expect(throws: LedgerError.self) {
-        try l.saveAllSettings(goals: [], plan: bad, toleranceCents: 5, holderRon: "R", holderMel: "M")
+        try l.saveAllSettings(goals: [], plan: bad, toleranceCents: 5)
     }
     #expect(try l.annualGoals().count == 1)
     #expect(try l.savingsPlan() == plan)

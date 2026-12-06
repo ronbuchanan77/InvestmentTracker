@@ -23,7 +23,6 @@ final class EnterSession {
     private(set) var latest: LastCapture?                  // most recent capture of any profile (for diagnostics)
     var failure: Failure?
     var busy = ""
-    var mapTo: [String: String] = [:]                      // staging key → existing account chosen for it
     var reg: [String: (name: String, owner: String)] = [:] // staging key → registration form
 
     var rows: [MonthRow] { data?.rows.filter { $0.account.active } ?? [] }
@@ -49,7 +48,7 @@ final class EnterSession {
         month = m
         data = model?.month(m)
         vals = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, Fmt.money(0)) })
-        entered = []; errors = [:]; captured = [:]; results = [:]; mapTo = [:]; reg = [:]
+        entered = []; errors = [:]; captured = [:]; results = [:]; reg = [:]
     }
 
     func loadIfNeeded() { if data == nil { load(month) } }
@@ -74,7 +73,7 @@ final class EnterSession {
 
     func restage(_ profile: PortalProfile) {
         guard let c = lastCaptures[profile.id],
-              let st = model?.attempt({ try $0.evaluate(month, c.parsed, owner: profile.owner) }) else { return }
+              let st = model?.attempt({ try $0.evaluate(month, c.parsed, institutionId: profile.institutionId, owner: profile.owner) }) else { return }
         apply(profile.id, st)
     }
 
@@ -95,11 +94,14 @@ final class EnterSession {
         defer { busy = "" }
         do {
             let payload = try await model.portal.captureNow()
-            let parsed = model.parse(profile.institution, payload)
+            let parsed = model.parse(profile, payload)
             latest = LastCapture(payload: payload, parsed: parsed)
             if parsed.rows.isEmpty {
                 let debug = await model.portal.saveDebugSnapshot()
-                failure = Failure(text: "Nothing that looks like \(profile.institution.label) balances was found on this page. Open the accounts page and try again, or enter the balances manually.", debugFile: debug)
+                let hint = profile.reader == .generic
+                    ? "None of \(profile.institutionName)'s accounts were found on this page by their \"Find on portal page\" text. Open the page that lists your balances and try again, check that text on the Accounts page, or enter the balances manually."
+                    : "Nothing that looks like \(profile.reader.label) balances was found on this page. Open the accounts page and try again, or enter the balances manually."
+                failure = Failure(text: hint, debugFile: debug)
                 return
             }
             receive(profile, payload, parsed)
@@ -110,30 +112,46 @@ final class EnterSession {
         }
     }
 
-    func regForm(_ r: StagingRow) -> (name: String, owner: String) {
-        reg[r.key] ?? (r.suggest?.name ?? r.name, r.suggest?.owner ?? "")
+    /// The name and owner offered for a new account: the owner the page named, else the sign-in's owner, else the
+    /// only owner there is.
+    func regForm(_ r: StagingRow, _ profile: PortalProfile) -> (name: String, owner: String) {
+        if let f = reg[r.key] { return f }
+        let owners = model?.owners.map(\.name) ?? []
+        let owner = [r.suggest?.owner, profile.owner, owners.count == 1 ? owners[0] : nil]
+            .compactMap { $0 }.first { owners.contains($0) } ?? ""
+        return (r.suggest?.name ?? r.name, owner)
     }
 
     /// Registers an account the portal showed that the ledger didn't know, then re-stages that capture.
+    /// What the reader identified it by becomes the account's match text, so the next capture knows it.
     func register(_ profile: PortalProfile, _ r: StagingRow) {
         guard let s = r.suggest, let model else { return }
-        let f = regForm(r)
-        guard !f.owner.isEmpty else { failure = Failure(text: "Choose an owner before adding the account."); return }
-        let a = NewAccount(institution: s.institution, name: f.name, accountNumber: s.accountNumber, owner: f.owner,
-                           accountType: s.accountType, taxBucket: s.taxBucket)
+        let f = regForm(r, profile)
+        guard let owner = model.owners.first(where: { $0.name == f.owner }) else {
+            failure = Failure(text: "Choose an owner before adding the account."); return
+        }
+        let a = NewAccount(institutionId: s.institutionId, ownerId: owner.id, name: f.name, matchText: s.matchText,
+                           taxBucket: s.taxBucket)
         guard model.change({ try $0.createAccount(a) }) else { return }
-        data = model.month(month)
-        for row in rows where vals[row.id] == nil { vals[row.id] = Fmt.money(0) }
+        refreshRows()
         restage(profile)
         failure = nil
     }
 
-    /// Says an unrecognized captured account is really this existing one.
+    /// Says an unrecognized captured account is really this existing one, and remembers it: the account's match
+    /// text becomes what the reader identified it by.
     func map(_ profile: PortalProfile, _ r: StagingRow, to accountId: String) {
-        mapTo[r.key] = accountId
-        guard !accountId.isEmpty else { return }
-        setValue(accountId, Fmt.money(r.parsedCents))
-        captured[accountId] = Captured(key: r.key, parsedCents: r.parsedCents, profile: profile.id, largeChange: false)
+        guard !accountId.isEmpty, let s = r.suggest, let model else { return }
+        guard model.change({ try $0.updateAccount(accountId, AccountPatch(matchText: s.matchText)) }) else { return }
+        refreshRows()
+        restage(profile)
+    }
+
+    /// Re-reads the month after accounts changed, keeping what was typed; new rows start unset.
+    private func refreshRows() {
+        guard let model else { return }
+        data = model.month(month)
+        for row in rows where vals[row.id] == nil { vals[row.id] = Fmt.money(0) }
     }
 
     // ----- save -----

@@ -1,17 +1,42 @@
-// Ledger service: schema, month helpers, entry, editing, audit, reporting.
-// A port of the web app's server/ledger.js. All money is integer cents; everything is local SQLite only.
-// The schema is identical to the web app's, so a backup from either app restores into the other.
+// Ledger service: schema, month helpers, owners, institutions, accounts, entry, editing, audit, reporting.
+// Started as a port of the web app's server/ledger.js. All money is integer cents; everything is local SQLite only.
+// Schema version 2 (issue #2): owners, institutions and portal sign-ins are the user's own data rather than built in,
+// and accounts refer to them by ID, so a rename carries to every account and month.
 import Foundation
 
+/// The schema version this build writes (PRAGMA user_version).
+public let SCHEMA_VERSION: Int64 = 2
+
 let SCHEMA = """
+CREATE TABLE IF NOT EXISTS owners (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  full_name TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS institutions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  portal_url TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sign_ins (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  institution_id INTEGER NOT NULL REFERENCES institutions(id) ON DELETE CASCADE,
+  login_id TEXT,
+  owner_id INTEGER REFERENCES owners(id) ON DELETE SET NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY,
-  institution TEXT NOT NULL,
+  institution_id INTEGER NOT NULL REFERENCES institutions(id),
+  owner_id INTEGER NOT NULL REFERENCES owners(id),
   name TEXT NOT NULL,
   alias TEXT,
   last4 TEXT,
-  owner TEXT NOT NULL CHECK (owner IN ('Ron','Mel','Joint')),
-  account_type TEXT NOT NULL,
+  match_text TEXT,
   tax_bucket TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
@@ -47,16 +72,44 @@ CREATE INDEX IF NOT EXISTS idx_audit ON audit_log (snapshot_date, account_id);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
-let SEED: [(id: String, inst: String, name: String, owner: String, type: String, bucket: String, sort: Int)] = [
-    ("SUNLIFE-DCPP", "Sun Life", "Sun Life DCPP", "Ron", "DCPP", "Registered", 10),
-    ("SUNLIFE-DPSP", "Sun Life", "Sun Life DPSP", "Ron", "DPSP", "Registered", 11),
-    ("SUNLIFE-RRSP", "Sun Life", "Sun Life RRSP", "Ron", "RRSP", "Registered", 12),
-    ("SUNLIFE-NREG", "Sun Life", "Sun Life NREG", "Ron", "NREG", "Non-Registered", 13),
-    ("MANULIFE-MEL-RRSP", "Manulife", "Mel - Manulife RRSP", "Mel", "RRSP", "Registered", 30),
-    ("CASH-FOR-INVESTING", "Cash Pool", "Cash for Investing", "Joint", "Cash", "Non-Registered", 40),
-]
+/// Accounts with their owner's and institution's names, which the rest of the app reads as `owner` / `institution`.
+let ACCOUNT_SELECT = """
+SELECT a.*, i.name AS institution, o.name AS owner
+FROM accounts a JOIN institutions i ON i.id = a.institution_id JOIN owners o ON o.id = a.owner_id
+"""
 
-public let EDITABLE_SETTINGS = ["checksum_tolerance_cents", "holder_ron", "holder_mel"]
+public let EDITABLE_SETTINGS = ["checksum_tolerance_cents"]
+/// Set once the first-run setup assistant has been finished or skipped.
+public let SETUP_DONE_KEY = "setup_done"
+
+/// A ledger written by the first version of the app (owners and institutions stored as text on each account).
+/// This version starts from a new, empty database instead of converting one (issue #2).
+func isVersion1Ledger(_ db: Database) throws -> Bool {
+    try db.all("PRAGMA table_info(accounts)").contains { $0.string("name") == "owner" }
+}
+
+/// Trims and collapses inner whitespace; nil when nothing is left.
+func cleanText(_ s: String?) -> String? {
+    guard let s else { return nil }
+    let t = s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    return t.isEmpty ? nil : t
+}
+
+/// Accepts "example.com/login" or a full http(s) URL; returns the URL to store, or nil for an empty one.
+public func normalizePortalURL(_ input: String?) throws -> String? {
+    guard var t = cleanText(input)?.replacingOccurrences(of: " ", with: "") else { return nil }
+    if !t.lowercased().hasPrefix("http://") && !t.lowercased().hasPrefix("https://") { t = "https://" + t }
+    guard let c = URLComponents(string: t), let host = c.host, host.contains("."), !host.hasPrefix("."), !host.hasSuffix(".") else {
+        throw LedgerError(400, "Enter the portal's web address, like https://www.example.com/sign-in.")
+    }
+    return t
+}
+
+/// The last four digits of a match text that holds an account number, for the "····1234" shown beside a name.
+func last4(of matchText: String?) -> String? {
+    let digits = (matchText ?? "").filter { $0.isASCII && $0.isNumber }
+    return digits.count >= 4 ? String(digits.suffix(4)) : nil
+}
 
 // ---------- month helpers ----------
 
@@ -126,17 +179,15 @@ public final class LedgerService: @unchecked Sendable {
     }
 
     func initSchema() throws {
-        try db.exec(SCHEMA)
-        let n = try db.get("SELECT COUNT(*) AS n FROM accounts")?.int("n") ?? 0
-        if n == 0 {
-            try db.tx {
-                for s in SEED {
-                    try db.run(
-                        "INSERT INTO accounts (id, institution, name, owner, account_type, tax_bucket, sort_order) VALUES (?,?,?,?,?,?,?)",
-                        s.id, s.inst, s.name, s.owner, s.type, s.bucket, s.sort)
-                }
-            }
+        if try isVersion1Ledger(db) {
+            throw LedgerError(400, "This ledger was made by an earlier version of Investment Tracker, which this version can't open.")
         }
+        try db.exec(SCHEMA)
+        // Early version 2 ledgers had an account type beside the tax bucket; it was dropped as redundant.
+        if try db.all("PRAGMA table_info(accounts)").contains(where: { $0.string("name") == "account_type" }) {
+            try db.exec("ALTER TABLE accounts DROP COLUMN account_type;")
+        }
+        try db.exec("PRAGMA user_version = \(SCHEMA_VERSION);")
         if try db.get("SELECT 1 AS x FROM settings WHERE key='db_created_at'") == nil {
             try db.run("INSERT INTO settings (key, value) VALUES ('db_created_at', ?)", isoNow())
         }
@@ -154,7 +205,7 @@ public final class LedgerService: @unchecked Sendable {
 
     @discardableResult
     private func requireAccount(_ id: String) throws -> Account {
-        guard let r = try db.get("SELECT * FROM accounts WHERE id = ?", id) else {
+        guard let r = try db.get(ACCOUNT_SELECT + " WHERE a.id = ?", id) else {
             throw LedgerError(404, "Unknown account \"\(id)\".")
         }
         return Account(row: r)
@@ -164,60 +215,204 @@ public final class LedgerService: @unchecked Sendable {
         try db.get("SELECT * FROM balances WHERE snapshot_id = ? AND account_id = ?", snapId, accountId)
     }
 
+    private func nextSort(_ table: String) throws -> Int {
+        Int(try db.get("SELECT COALESCE(MAX(sort_order),0) AS m FROM \(table)")?.int("m") ?? 0) + 10
+    }
+
+    // ---------- owners ----------
+
+    public func listOwners() throws -> [Owner] {
+        try db.all("""
+            SELECT o.*, (SELECT COUNT(*) FROM accounts a WHERE a.owner_id = o.id) AS account_count
+            FROM owners o ORDER BY o.sort_order, o.id
+            """).map(Owner.init(row:))
+    }
+
+    private func requireOwner(_ id: Int64) throws -> Owner {
+        guard let o = try listOwners().first(where: { $0.id == id }) else { throw LedgerError(404, "That owner no longer exists.") }
+        return o
+    }
+
+    private func ownerNameFree(_ name: String, except id: Int64? = nil) throws {
+        if let r = try db.get("SELECT id FROM owners WHERE name = ? COLLATE NOCASE", name), r.int("id") != id {
+            throw LedgerError(409, "There is already an owner called \(name).")
+        }
+    }
+
+    @discardableResult
+    public func createOwner(name: String, fullName: String? = nil) throws -> Owner {
+        guard let n = cleanText(name) else { throw LedgerError(400, "Enter the owner's name.") }
+        try ownerNameFree(n)
+        try db.run("INSERT INTO owners (name, full_name, sort_order) VALUES (?,?,?)", n, cleanText(fullName), try nextSort("owners"))
+        return try requireOwner(try db.get("SELECT last_insert_rowid() AS id")!.int("id")!)
+    }
+
+    /// nil leaves a field as is; an empty full name clears it.
+    @discardableResult
+    public func updateOwner(_ id: Int64, name: String? = nil, fullName: String? = nil) throws -> Owner {
+        _ = try requireOwner(id)
+        if let name {
+            guard let n = cleanText(name) else { throw LedgerError(400, "An owner's name can't be empty.") }
+            try ownerNameFree(n, except: id)
+            try db.run("UPDATE owners SET name = ? WHERE id = ?", n, id)
+        }
+        if let fullName { try db.run("UPDATE owners SET full_name = ? WHERE id = ?", cleanText(fullName), id) }
+        return try requireOwner(id)
+    }
+
+    /// Refused while any account belongs to the owner: move those accounts to someone else first.
+    /// Sign-ins that named this owner stay, without an owner.
+    public func deleteOwner(_ id: Int64) throws {
+        let o = try requireOwner(id)
+        if o.accountCount > 0 {
+            throw LedgerError(409, "\(o.name) still owns \(o.accountCount) account\(o.accountCount == 1 ? "" : "s"). Give \(o.accountCount == 1 ? "it" : "them") another owner on the Accounts tab first.")
+        }
+        try db.run("DELETE FROM owners WHERE id = ?", id)
+    }
+
+    // ---------- institutions and sign-ins ----------
+
+    public func listInstitutions() throws -> [Institution] {
+        let signIns = try db.all("""
+            SELECT s.*, o.name AS owner_name FROM sign_ins s LEFT JOIN owners o ON o.id = s.owner_id
+            ORDER BY s.sort_order, s.id
+            """).map(SignIn.init(row:))
+        let byInst = Dictionary(grouping: signIns, by: \.institutionId)
+        return try db.all("""
+            SELECT i.*, (SELECT COUNT(*) FROM accounts a WHERE a.institution_id = i.id) AS account_count
+            FROM institutions i ORDER BY i.sort_order, i.id
+            """).map { Institution(row: $0, signIns: byInst[$0.int("id") ?? 0] ?? []) }
+    }
+
+    private func requireInstitution(_ id: Int64) throws -> Institution {
+        guard let i = try listInstitutions().first(where: { $0.id == id }) else { throw LedgerError(404, "That institution no longer exists.") }
+        return i
+    }
+
+    private func institutionNameFree(_ name: String, except id: Int64? = nil) throws {
+        if let r = try db.get("SELECT id FROM institutions WHERE name = ? COLLATE NOCASE", name), r.int("id") != id {
+            throw LedgerError(409, "There is already an institution called \(name).")
+        }
+    }
+
+    @discardableResult
+    public func createInstitution(name: String, portalURL: String? = nil) throws -> Institution {
+        guard let n = cleanText(name) else { throw LedgerError(400, "Enter the institution's name.") }
+        try institutionNameFree(n)
+        let url = try normalizePortalURL(portalURL)
+        try db.run("INSERT INTO institutions (name, portal_url, sort_order) VALUES (?,?,?)", n, url, try nextSort("institutions"))
+        return try requireInstitution(try db.get("SELECT last_insert_rowid() AS id")!.int("id")!)
+    }
+
+    /// nil leaves a field as is; an empty portal URL removes the portal.
+    @discardableResult
+    public func updateInstitution(_ id: Int64, name: String? = nil, portalURL: String? = nil) throws -> Institution {
+        _ = try requireInstitution(id)
+        if let name {
+            guard let n = cleanText(name) else { throw LedgerError(400, "An institution's name can't be empty.") }
+            try institutionNameFree(n, except: id)
+            try db.run("UPDATE institutions SET name = ? WHERE id = ?", n, id)
+        }
+        if let portalURL { try db.run("UPDATE institutions SET portal_url = ? WHERE id = ?", try normalizePortalURL(portalURL), id) }
+        return try requireInstitution(id)
+    }
+
+    /// Refused while any account is held there. Its sign-ins go with it.
+    public func deleteInstitution(_ id: Int64) throws {
+        let i = try requireInstitution(id)
+        if i.accountCount > 0 {
+            throw LedgerError(409, "\(i.name) still holds \(i.accountCount) account\(i.accountCount == 1 ? "" : "s"). Move \(i.accountCount == 1 ? "it" : "them") to another institution on the Accounts tab first.")
+        }
+        try db.tx {
+            try db.run("DELETE FROM sign_ins WHERE institution_id = ?", id)
+            try db.run("DELETE FROM institutions WHERE id = ?", id)
+        }
+    }
+
+    @discardableResult
+    public func addSignIn(institutionId: Int64, loginId: String? = nil, ownerId: Int64? = nil) throws -> SignIn {
+        _ = try requireInstitution(institutionId)
+        if let ownerId { _ = try requireOwner(ownerId) }
+        try db.run("INSERT INTO sign_ins (institution_id, login_id, owner_id, sort_order) VALUES (?,?,?,?)",
+                   institutionId, cleanText(loginId)?.replacingOccurrences(of: " ", with: ""), ownerId, try nextSort("sign_ins"))
+        let id = try db.get("SELECT last_insert_rowid() AS id")!.int("id")!
+        return try requireInstitution(institutionId).signIns.first { $0.id == id }!
+    }
+
+    /// Replaces a sign-in's login ID and owner (nil owner: anyone's login).
+    public func updateSignIn(_ id: Int64, loginId: String?, ownerId: Int64?) throws {
+        guard try db.get("SELECT 1 AS x FROM sign_ins WHERE id = ?", id) != nil else { throw LedgerError(404, "That sign-in no longer exists.") }
+        if let ownerId { _ = try requireOwner(ownerId) }
+        try db.run("UPDATE sign_ins SET login_id = ?, owner_id = ? WHERE id = ?",
+                   cleanText(loginId)?.replacingOccurrences(of: " ", with: ""), ownerId, id)
+    }
+
+    public func deleteSignIn(_ id: Int64) throws {
+        try db.run("DELETE FROM sign_ins WHERE id = ?", id)
+    }
+
     // ---------- accounts ----------
 
     public func listAccounts() throws -> [Account] {
-        try db.all("SELECT * FROM accounts ORDER BY active DESC, sort_order, name").map(Account.init(row:))
+        try db.all(ACCOUNT_SELECT + " ORDER BY a.active DESC, a.sort_order, a.name").map(Account.init(row:))
+    }
+
+    /// Two accounts at one institution can't share a match text: a captured balance must find one account. Numbers
+    /// also clash when one ends the other ("1111" and "4441111"), since a number finds any longer one ending in it.
+    private func matchTextFree(_ text: String?, institutionId: Int64, except id: String? = nil) throws {
+        guard let t = text else { return }
+        let key = matchKey(t)
+        if let clash = try listAccounts().first(where: {
+            guard $0.id != id, $0.institutionId == institutionId, let other = $0.matchText.map(matchKey) else { return false }
+            return matchTextsClash(key, other)
+        }) {
+            let same = clash.matchText.map(matchKey) == key
+            throw LedgerError(409, same
+                ? "\(clash.displayName) at \(clash.institution) already uses \"\(t)\" to be found on the portal page."
+                : "\"\(t)\" would also find \(clash.displayName) at \(clash.institution), whose number ends the same way. Enter more of the number.")
+        }
     }
 
     @discardableResult
     public func createAccount(_ b: NewAccount) throws -> Account {
-        let institution = b.institution.trimmingCharacters(in: .whitespaces)
-        let name = b.name.trimmingCharacters(in: .whitespaces)
-        if institution.isEmpty || name.isEmpty { throw LedgerError(400, "Institution and name are required.") }
-        if !OWNERS.contains(b.owner) { throw LedgerError(400, "Owner must be Ron, Mel or Joint.") }
-        let number = (b.accountNumber ?? "").filter { !$0.isWhitespace }
-        func slug(_ s: String) -> String {
-            var out = "", dash = false
-            for c in s.uppercased() {
-                if (c.isASCII && (c.isLetter || c.isNumber)) { out.append(c); dash = false }
-                else if !dash { out.append("-"); dash = true }
-            }
-            return out.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        guard let name = cleanText(b.name) else { throw LedgerError(400, "Enter the account's name.") }
+        _ = try requireInstitution(b.institutionId)
+        _ = try requireOwner(b.ownerId)
+        let match = cleanText(b.matchText)
+        try matchTextFree(match, institutionId: b.institutionId)
+        if try db.get("SELECT 1 AS x FROM accounts WHERE institution_id = ? AND owner_id = ? AND name = ? COLLATE NOCASE",
+                      b.institutionId, b.ownerId, name) != nil {
+            throw LedgerError(409, "That owner already has an account called \(name) there.")
         }
-        let id = number.isEmpty ? "\(slug(institution))-\(slug(name))" : "\(slug(institution))-\(number)"
-        if try db.get("SELECT 1 AS x FROM accounts WHERE id = ?", id) != nil {
-            throw LedgerError(409, "That account is already registered.")
-        }
-        let type = (b.accountType ?? "").trimmingCharacters(in: .whitespaces)
-        let bucket = (b.taxBucket ?? "").trimmingCharacters(in: .whitespaces)
-        let maxSort = try db.get("SELECT COALESCE(MAX(sort_order),0) AS m FROM accounts")?.int("m") ?? 0
+        let id = UUID().uuidString
         try db.run(
-            "INSERT INTO accounts (id, institution, name, last4, owner, account_type, tax_bucket, sort_order) VALUES (?,?,?,?,?,?,?,?)",
-            id, institution, name, number.isEmpty ? nil : String(number.suffix(4)), b.owner,
-            type.isEmpty ? "Other" : type, bucket.isEmpty ? "Non-Registered" : bucket, maxSort + 10)
+            "INSERT INTO accounts (id, institution_id, owner_id, name, last4, match_text, tax_bucket, sort_order) VALUES (?,?,?,?,?,?,?,?)",
+            id, b.institutionId, b.ownerId, name, last4(of: match), match,
+            cleanText(b.taxBucket) ?? "Unassigned", try nextSort("accounts"))
         return try requireAccount(id)
     }
 
     @discardableResult
     public func updateAccount(_ id: String, _ b: AccountPatch) throws -> Account {
-        try requireAccount(id)
+        let current = try requireAccount(id)
         var sets: [String] = [], vals: [SQLBindable] = []
         func put(_ col: String, _ v: SQLBindable) { sets.append("\(col) = ?"); vals.append(v) }
-        if let a = b.alias { let t = a.trimmingCharacters(in: .whitespaces); put("alias", t.isEmpty ? nil : t) }
+        if let a = b.alias { put("alias", cleanText(a)) }
         if let n0 = b.name {
-            let n = n0.trimmingCharacters(in: .whitespaces)
-            if n.isEmpty { throw LedgerError(400, "Name cannot be empty.") }
+            guard let n = cleanText(n0) else { throw LedgerError(400, "Name cannot be empty.") }
             put("name", n)
         }
-        if let o = b.owner {
-            if !OWNERS.contains(o) { throw LedgerError(400, "Owner must be Ron, Mel or Joint.") }
-            put("owner", o)
-        }
+        if let o = b.ownerId { _ = try requireOwner(o); put("owner_id", o) }
+        if let i = b.institutionId { _ = try requireInstitution(i); put("institution_id", i) }
         if let t0 = b.taxBucket {
-            let t = t0.trimmingCharacters(in: .whitespaces)
-            if t.isEmpty { throw LedgerError(400, "Tax bucket cannot be empty.") }
+            guard let t = cleanText(t0) else { throw LedgerError(400, "Tax bucket cannot be empty.") }
             put("tax_bucket", t)
+        }
+        if b.matchText != nil || b.institutionId != nil {
+            let match = b.matchText.map(cleanText) ?? current.matchText
+            try matchTextFree(match, institutionId: b.institutionId ?? current.institutionId, except: id)
+            put("match_text", match)
+            put("last4", last4(of: match))
         }
         if let a = b.active { put("active", a) }
         if let s = b.sortOrder { put("sort_order", s) }
@@ -226,6 +421,15 @@ public final class LedgerService: @unchecked Sendable {
         }
         return try requireAccount(id)
     }
+
+    // ---------- first-run setup ----------
+
+    /// True until the setup assistant is finished or skipped on this ledger.
+    public func needsSetup() throws -> Bool {
+        try db.get("SELECT 1 AS x FROM settings WHERE key = ?", SETUP_DONE_KEY) == nil
+    }
+
+    public func markSetupDone() throws { try setSetting(SETUP_DONE_KEY, isoNow()) }
 
     // ---------- snapshots / entry ----------
 
@@ -343,10 +547,12 @@ public final class LedgerService: @unchecked Sendable {
         let rows = try db.all("""
             SELECT substr(s.snapshot_date,1,7) AS month, b.account_id AS accountId, b.balance_cents AS cents,
                    b.source AS source, b.original_cents AS originalCents,
-                   a.name, a.alias, a.owner, a.tax_bucket AS bucket, a.institution, a.active
+                   a.name, a.alias, o.name AS owner, a.tax_bucket AS bucket, i.name AS institution, a.active
             FROM balances b
             JOIN snapshots s ON s.id = b.snapshot_id
             JOIN accounts a ON a.id = b.account_id
+            JOIN owners o ON o.id = a.owner_id
+            JOIN institutions i ON i.id = a.institution_id
             ORDER BY s.snapshot_date, a.sort_order, a.name
             """)
         var months: [String] = []
@@ -462,19 +668,12 @@ public final class LedgerService: @unchecked Sendable {
         }
     }
 
-    /// Saves the capture settings (the web app's PUT /api/settings). nil leaves a value unchanged.
-    public func saveSettings(toleranceCents: Int? = nil, holderRon: String? = nil, holderMel: String? = nil) throws {
+    /// Saves the capture settings. nil leaves a value unchanged.
+    public func saveSettings(toleranceCents: Int? = nil) throws {
         if let t = toleranceCents, !(0...100_000).contains(t) {
             throw LedgerError(400, "Tolerance must be a whole number of cents between 0 and 100000.")
         }
-        let names = [("holder_ron", holderRon), ("holder_mel", holderMel)].compactMap { k, v in
-            v.map { (k, $0.trimmingCharacters(in: .whitespaces)) }
-        }
-        if names.contains(where: { $0.1.isEmpty }) { throw LedgerError(400, "Names cannot be empty.") }
-        try db.tx {
-            if let t = toleranceCents { try setSetting("checksum_tolerance_cents", String(t)) }
-            for (k, v) in names { try setSetting(k, v) }
-        }
+        if let t = toleranceCents { try setSetting("checksum_tolerance_cents", String(t)) }
     }
 
     /// Moves an account to just before `targetId` in the display order (nil puts it last), as a drag and drop does.
@@ -495,11 +694,11 @@ public final class LedgerService: @unchecked Sendable {
         }
     }
 
-    /// Settings used by the capture engine, with defaults.
-    public func captureConfig() throws -> (toleranceCents: Int, names: [String: String]) {
+    /// Settings used by the capture engine, with defaults: the sum check tolerance, and each owner's name as
+    /// statements print it (owners without one are left out), in owner order.
+    public func captureConfig() throws -> (toleranceCents: Int, names: HolderNames) {
         let s = try getSettings()
         let tol = s["checksum_tolerance_cents"].flatMap { Int($0) } ?? 5
-        return (tol, ["Ron": s["holder_ron"].flatMap { $0.isEmpty ? nil : $0 } ?? "RONALD BUCHANAN",
-                      "Mel": s["holder_mel"].flatMap { $0.isEmpty ? nil : $0 } ?? "MELANIE BUCHANAN"])
+        return (tol, try listOwners().compactMap { o in o.fullName.map { (o.name, $0) } })
     }
 }

@@ -119,7 +119,7 @@ struct ChartTooltip: View {
                 }
                 if dim != .total {
                     Divider()
-                    ForEach(dim.keys(in: [point]), id: \.self) { k in tooltipRow(k, Text(Fmt.money(dim.split(point)[k]))) }
+                    ForEach(dim.keys(in: [point], ownerOrder: Theme.ownerOrder), id: \.self) { k in tooltipRow(k, Text(Fmt.money(dim.split(point)[k]))) }
                 }
             }
             Text("Click to pin the account breakdown.").font(.caption).foregroundStyle(.secondary).padding(.top, 2)

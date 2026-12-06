@@ -26,6 +26,13 @@ final class AppModel {
     private(set) var ledger: LedgerService?
     private(set) var series: [SeriesPoint] = []
     private(set) var accounts: [Account] = []
+    /// The user's own owners and institutions (with their portal sign-ins), in display order.
+    private(set) var owners: [Owner] = []
+    private(set) var institutions: [Institution] = []
+    /// One tile per portal sign-in, for Enter balances.
+    var profiles: [PortalProfile] { PortalProfile.all(institutions) }
+    /// True while the first-run setup assistant is showing.
+    var showingSetup = false
     /// Annual goals for the total balance, oldest year first.
     private(set) var goals: [AnnualGoal] = []
     /// The savings plan behind the Projection tab.
@@ -36,7 +43,6 @@ final class AppModel {
     /// they survive switching pages. Only cells the user changed are present.
     var ledgerDrafts: [String: [String: String]] = [:]
     var hasUnsavedLedgerEdits: Bool { ledgerDrafts.values.contains { !$0.isEmpty } }
-    private(set) var importReport: ImportReport?
     private(set) var backupStatus: BackupStatus?
     var errorMessage: String?
 
@@ -82,20 +88,38 @@ final class AppModel {
         }
     }
 
-    /// Parses a portal page with the current capture settings.
-    func parse(_ inst: Institution, _ payload: PagePayload) -> ParseResult {
-        let cfg = (try? ledger?.captureConfig()) ?? (toleranceCents: 5, names: ["Ron": "RONALD BUCHANAN", "Mel": "MELANIE BUCHANAN"])
-        switch inst {
+    /// Parses a portal page with the reader its address calls for and the current capture settings.
+    func parse(_ p: PortalProfile, _ payload: PagePayload) -> ParseResult {
+        let cfg = (try? ledger?.captureConfig()) ?? (toleranceCents: 5, names: [])
+        switch p.reader {
         case .sunlife: return parseSunLife(payload, toleranceCents: cfg.toleranceCents)
-        case .aligned: return parseAligned(payload, names: holderNames(cfg.names))
+        case .aligned: return parseAligned(payload, names: cfg.names)
+        case .generic: return parseGeneric(payload, accounts: readableAccounts(p))
         }
     }
 
-    /// Sanitized diagnostics for the latest capture, saved where the user chooses.
+    /// The accounts a sign-in's page should show: active accounts at its institution that have text to find,
+    /// limited (when the sign-in has an owner) to that owner's plus those of owners with no sign-in there.
+    func readableAccounts(_ p: PortalProfile) -> [ReadableAccount] {
+        let signedIn = Set(institutions.first { $0.id == p.institutionId }?.signIns.compactMap(\.ownerName) ?? [])
+        return accounts
+            .filter { $0.active && $0.institutionId == p.institutionId && !($0.matchText ?? "").isEmpty }
+            .filter { p.owner == nil || $0.owner == p.owner || !signedIn.contains($0.owner) }
+            .map { ReadableAccount(id: $0.id, name: $0.displayName, owner: $0.owner, matchText: $0.matchText ?? "") }
+    }
+
+    /// Accounts at a sign-in's institution that the generic reader can't look for, because they have no match text.
+    func unreadableAccounts(_ p: PortalProfile) -> [Account] {
+        accounts.filter { $0.active && $0.institutionId == p.institutionId && ($0.matchText ?? "").isEmpty }
+    }
+
+    /// Sanitized diagnostics for the latest capture, saved where the user chooses. Login IDs and the accounts'
+    /// match texts are masked as ACCESS_ID, owners' names as NAME_*.
     func saveDiagnostics() {
-        let names = holderNames((try? ledger?.captureConfig().names) ?? [:])
+        let names = (try? ledger?.captureConfig().names) ?? []
+        let secrets = institutions.flatMap { $0.signIns.compactMap(\.loginId) } + accounts.compactMap(\.matchText)
         let text = diagnosticsReport(log: portal.log, payload: enter.latest?.payload, parsed: enter.latest?.parsed,
-                                     names: names, accessIds: PortalProfile.accessIds)
+                                     names: names, accessIds: secrets.filter { $0.count >= 4 })
         let panel = NSSavePanel()
         panel.title = "Save Capture Diagnostics"
         panel.nameFieldStringValue = "capture-diagnostics_\(Backup.stamp()).txt"
@@ -105,23 +129,29 @@ final class AppModel {
         catch { errorMessage = error.localizedDescription }
     }
 
-    /// Opens the Mac app's ledger. On first launch, copies the web app's ledger into place first (read-only on its side).
+    /// Opens the ledger, creating an empty one on first launch. The window then opens the setup assistant on a new one.
     func open() {
         guard ledger == nil else { return }
         let file = LedgerLocation.ledgerFile
         do {
-            try LedgerLocation.moveLegacyFolderIfNeeded()
             try FileManager.default.createDirectory(at: LedgerLocation.appSupportDir, withIntermediateDirectories: true)
-            if !FileManager.default.fileExists(atPath: file.path),
-               FileManager.default.fileExists(atPath: LedgerLocation.webAppLedgerFile.path) {
-                importReport = try Importer.copyLedger(from: LedgerLocation.webAppLedgerFile, to: file)
-            }
             ledger = try LedgerService(path: file.path)
             try reload()
             ledgerMonth = Fmt.currentMonth() // the ledger opens on this month (#5)
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Opens the setup assistant on a ledger that hasn't been set up and has no accounts yet.
+    func showSetupIfNeeded() {
+        if (try? ledger?.needsSetup()) == true && accounts.isEmpty { showingSetup = true }
+    }
+
+    /// Closes the setup assistant for good on this ledger (finished or skipped).
+    func finishSetup() {
+        change { try $0.markSetupDone() }
+        showingSetup = false
     }
 
     /// Bumped after every change, so views that read the ledger directly know to refresh.
@@ -131,6 +161,10 @@ final class AppModel {
         guard let ledger else { return }
         series = try ledger.buildSeries()
         accounts = try ledger.listAccounts()
+        owners = try ledger.listOwners()
+        institutions = try ledger.listInstitutions()
+        Theme.ownerOrder = owners.map(\.name)
+        Theme.ownerSlots = Dictionary(owners.map { ($0.name, Int(max($0.id - 1, 0))) }, uniquingKeysWith: { a, _ in a })
         goals = try ledger.annualGoals()
         plan = try ledger.savingsPlan()
         backupStatus = try ledger.backupStatus()
@@ -190,7 +224,6 @@ final class AppModel {
         do {
             let r = try Backup.restore(from: file, replacing: current, backupsDir: LedgerLocation.backupsDir)
             ledger = r.ledger
-            importReport = nil
             settingsDraft = nil // the restored ledger has its own settings
             ledgerDrafts = [:]  // and its own balances
             try reload()
@@ -210,35 +243,6 @@ final class AppModel {
     func findAccountCommand() {
         section = .accounts
         findAccount += 1
-    }
-
-    /// File ▸ Copy Again from Web App…: replaces this ledger with a fresh, checked copy of the web app's ledger
-    /// (read-only there). A safety copy of the current ledger is saved first, as with a restore.
-    func recopyFromWebApp() {
-        let src = LedgerLocation.webAppLedgerFile
-        guard ledger != nil else { return }
-        guard FileManager.default.fileExists(atPath: src.path) else {
-            errorMessage = "The web app's ledger wasn't found at \(src.path)."; return
-        }
-        let ask = NSAlert()
-        ask.messageText = "Replace this ledger with the web app's latest?"
-        ask.informativeText = "Everything here is replaced by a fresh copy of the web app's ledger, checked month by month. A safety copy of the current ledger is saved first, so this can be undone from Backup & restore. The web app's file is only read."
-        ask.addButton(withTitle: "Copy Again")
-        ask.addButton(withTitle: "Cancel")
-        guard ask.runModal() == .alertFirstButtonReturn else { return }
-
-        let temp = LedgerLocation.backupsDir.appendingPathComponent(".webapp-\(UUID().uuidString).db")
-        defer { try? FileManager.default.removeItem(at: temp) }
-        let report: ImportReport
-        do { report = try Importer.copyLedger(from: src, to: temp) }
-        catch { errorMessage = error.localizedDescription; return }
-        guard let safety = restore(from: temp) else { return }
-        importReport = report
-
-        let done = NSAlert()
-        done.messageText = "Copied the web app's ledger"
-        done.informativeText = "\(report.months) months, \(report.accounts) accounts and \(report.balances) balances. Every month's total matches the web app. The previous ledger was saved as \(safety.lastPathComponent)."
-        done.runModal()
     }
 
     func showInLedger(_ month: String) {

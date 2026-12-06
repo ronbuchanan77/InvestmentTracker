@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import InvestmentTrackerCore
 
-private func fresh() throws -> LedgerService { try LedgerService(path: ":memory:") }
+private func fresh() throws -> LedgerService { try seededLedger() }
 private func count(_ L: LedgerService, _ table: String) throws -> Int64 {
     try L.db.get("SELECT COUNT(*) AS n FROM \(table)")!.int("n")!
 }
@@ -23,11 +23,22 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
     expectError("Invalid month") { _ = try normMonth("26-01") }
 }
 
-@Test func seedsTheSixKnownAccountsOnce() throws {
-    let L = try fresh()
-    #expect(try L.listAccounts().count == 6)
-    try L.initSchema()
-    #expect(try L.listAccounts().count == 6)
+@Test func aNewLedgerStartsEmptyAndReopensUnchanged() throws {
+    let L = try LedgerService(path: ":memory:")
+    #expect(try L.listAccounts().isEmpty && L.listOwners().isEmpty && L.listInstitutions().isEmpty)
+    #expect(try L.needsSetup())
+    try L.markSetupDone()
+    #expect(try !L.needsSetup())
+    #expect(try L.db.get("PRAGMA user_version")?.int("user_version") == SCHEMA_VERSION)
+    let S = try fresh()
+    try S.initSchema() // running the schema again changes nothing
+    #expect(try S.listAccounts().count == 6)
+}
+
+@Test func aVersion1LedgerIsRefused() throws {
+    let db = try Database(path: ":memory:")
+    try db.exec("CREATE TABLE accounts (id TEXT PRIMARY KEY, institution TEXT, owner TEXT);")
+    #expect(throws: LedgerError.self) { try LedgerService(db: db) }
 }
 
 @Test func savingTwiceNeverDuplicatesAndAuditsOverwrites() throws {
@@ -100,18 +111,28 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
     #expect(m.rows.first { $0.account.id == "SUNLIFE-DCPP" }?.priorCents == 123456)
 }
 
-@Test func registerAlignedAccountDuplicateRejected() throws {
+@Test func createAccountChecksOwnerInstitutionNameAndMatchText() throws {
     let L = try fresh()
-    let a = try L.createAccount(NewAccount(institution: "Aligned", name: "Ron TFSA", accountNumber: "1234567890",
-                                           owner: "Ron", accountType: "TFSA", taxBucket: "TFSA"))
-    #expect(a.id == "ALIGNED-1234567890")
-    #expect(a.last4 == "7890")
-    expectError("already registered") {
-        try L.createAccount(NewAccount(institution: "Aligned", name: "x", accountNumber: "1234567890", owner: "Ron"))
+    let a = try L.createAccount(NewAccount(institutionId: Fixture.aligned, ownerId: Fixture.ron, name: " Ron  TFSA ",
+                                           matchText: "123-456-7890", taxBucket: "TFSA"))
+    #expect(a.name == "Ron TFSA" && a.owner == "Ron" && a.institution == "Aligned")
+    #expect(a.last4 == "7890" && a.matchText == "123-456-7890")
+    #expect(UUID(uuidString: a.id) != nil)
+    // The same number at the same institution is refused, however it's punctuated.
+    expectError("already uses") {
+        try L.createAccount(NewAccount(institutionId: Fixture.aligned, ownerId: Fixture.mel, name: "x", matchText: "1234567890"))
     }
-    expectError("Owner") { try L.createAccount(NewAccount(institution: "Aligned", name: "x", owner: "Bob")) }
-    // Without a number the id is built from the name, the way the web app does it.
-    #expect(try L.createAccount(NewAccount(institution: "Cash Pool", name: "Emergency fund!", owner: "Joint")).id == "CASH-POOL-EMERGENCY-FUND")
+    // ...but is fine at another institution.
+    try L.createAccount(NewAccount(institutionId: Fixture.manulife, ownerId: Fixture.mel, name: "x", matchText: "1234567890"))
+    expectError("already has an account called") {
+        try L.createAccount(NewAccount(institutionId: Fixture.aligned, ownerId: Fixture.ron, name: "ron tfsa"))
+    }
+    expectError("no longer exists") { try L.createAccount(NewAccount(institutionId: Fixture.aligned, ownerId: 99, name: "x")) }
+    expectError("no longer exists") { try L.createAccount(NewAccount(institutionId: 99, ownerId: Fixture.ron, name: "x")) }
+    expectError("Enter the account's name") { try L.createAccount(NewAccount(institutionId: Fixture.aligned, ownerId: Fixture.ron, name: "  ")) }
+    // Defaults when type and bucket are left empty; a label match text has no last four digits.
+    let c = try L.createAccount(NewAccount(institutionId: Fixture.cashPool, ownerId: Fixture.joint, name: "Emergency fund", matchText: "(DCPP)"))
+    #expect(c.taxBucket == "Unassigned" && c.last4 == nil)
 }
 
 @Test func inactiveAccountsStayInHistoryButAreNotExpected() throws {
@@ -170,12 +191,11 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
 @Test func saveSettingsValidatesLikeTheWebApp() throws {
     let L = try fresh()
     #expect(try L.captureConfig().toleranceCents == 5)
-    #expect(try L.captureConfig().names["Ron"] == "RONALD BUCHANAN")
-    try L.saveSettings(toleranceCents: 25, holderRon: "  RON B ", holderMel: "MEL B")
+    // Holder names come from the owners' names on statements, in owner order; owners without one are left out.
+    #expect(try L.captureConfig().names.map { "\($0.owner)=\($0.name)" } == ["Ron=RONALD BUCHANAN", "Mel=MELANIE BUCHANAN"])
+    try L.saveSettings(toleranceCents: 25)
     #expect(try L.captureConfig().toleranceCents == 25)
-    #expect(try L.captureConfig().names == ["Ron": "RON B", "Mel": "MEL B"])
     expectError("between 0 and 100000") { try L.saveSettings(toleranceCents: -1) }
-    expectError("Names cannot be empty") { try L.saveSettings(toleranceCents: 7, holderRon: " ") }
     #expect(try L.captureConfig().toleranceCents == 25) // nothing saved from the rejected call
 }
 

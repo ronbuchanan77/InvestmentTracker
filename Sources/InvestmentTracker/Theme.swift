@@ -13,7 +13,8 @@ extension Color {
     }
 }
 
-/// The web app's palette, so owners keep their familiar colours.
+/// The app's palette. Owners take colours in the Owners tab's order, so the first three keep the web app's
+/// familiar blue, pink and green.
 enum Theme {
     static let accent = Color(light: 0x0B6E8A, dark: 0x3FB0CF)
     static let good = Color(light: 0x1A7A43, dark: 0x5FD08D)
@@ -28,24 +29,23 @@ enum Theme {
         Color(light: 0x2F8F5B, dark: 0x5FD08D), Color(light: 0xB23A48, dark: 0xFF8A95), Color(light: 0x7A7F87, dark: 0xAAB0B8),
     ]
 
+    static let ownerPalette: [Color] = [
+        Color(light: 0x2557D6, dark: 0x6F95FF), Color(light: 0xB8326A, dark: 0xFF7FB0), Color(light: 0x5E8C1F, dark: 0x9CCB4A),
+        Color(light: 0xC26A14, dark: 0xF0A050), Color(light: 0x6A4FB3, dark: 0xA58BF0), Color(light: 0x0B6E8A, dark: 0x3FB0CF),
+    ]
+    /// Owner names in display order; set by AppModel whenever the ledger reloads.
+    static var ownerOrder: [String] = []
+    /// Each owner's palette slot, from its ID, so an owner keeps its colour when another is deleted or renamed.
+    static var ownerSlots: [String: Int] = [:]
+
     static func owner(_ o: String) -> Color {
-        switch o {
-        case "Ron": Color(light: 0x2557D6, dark: 0x6F95FF)
-        case "Mel": Color(light: 0xB8326A, dark: 0xFF7FB0)
-        case "Joint": Color(light: 0x5E8C1F, dark: 0x9CCB4A)
-        default: .secondary
-        }
+        guard let i = ownerSlots[o] ?? ownerOrder.firstIndex(of: o) else { return .secondary }
+        return ownerPalette[i % ownerPalette.count]
     }
 
-    /// Brand-ish colour per institution, toned for legibility in light and dark mode.
+    /// A steady colour per institution name, toned for legibility in light and dark mode.
     static func institution(_ i: String) -> Color {
-        switch i {
-        case "Sun Life": Color(light: 0x9A6B00, dark: 0xFFC72C) // Sun Life yellow
-        case "Manulife": Color(light: 0x00824A, dark: 0x3DD68C) // Manulife green
-        case "Aligned": Color(light: 0x0E6E78, dark: 0x4CC3CC)  // Aligned teal
-        case "Cash Pool": Color(light: 0x5F6670, dark: 0xAAB0B8)
-        default: palette[i.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % palette.count]
-        }
+        palette[i.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % palette.count]
     }
 
     static func color(for key: String, at index: Int, in dim: ChartDimension) -> Color {
