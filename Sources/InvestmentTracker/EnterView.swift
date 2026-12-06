@@ -268,16 +268,24 @@ struct NewAccountsCard: View {
         if !pending.isEmpty {
             Card {
                 Text("New accounts on the portal").font(.title3.weight(.semibold))
-                Text("Add each one to the ledger, or choose the existing account it really is.").font(.callout).foregroundStyle(.secondary)
+                Text(pending.contains { p, _ in !notFound(p).isEmpty }
+                     ? "Add each one to the ledger, or, if you already added it by hand, choose it under Already Added As."
+                     : "Add each one to the ledger.").font(.callout).foregroundStyle(.secondary)
                 ForEach(pending, id: \.1.key) { p, r in row(p, r) }
             }
         }
     }
 
+    /// Accounts at this portal's institution that the capture didn't find: a new account on the page may be one of them.
+    private func notFound(_ p: PortalProfile) -> [Account] {
+        let found = Set((model.enter.results[p.id]?.rows ?? []).compactMap(\.accountId))
+        return model.accounts.filter { $0.institutionId == p.institutionId && !found.contains($0.id) }
+    }
+
     private func row(_ p: PortalProfile, _ r: StagingRow) -> some View {
         let e = model.enter
         let form = e.regForm(r, p)
-        let existing = model.accounts.filter { $0.institutionId == p.institutionId }
+        let existing = notFound(p)
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(r.name)
@@ -293,11 +301,14 @@ struct NewAccountsCard: View {
             .frame(width: 140)
             Button("Add Account") { e.register(p, r) }.disabled(form.owner.isEmpty)
             Spacer()
-            Picker("Or it's", selection: Binding(get: { "" }, set: { e.map(p, r, to: $0) })) {
-                Text("—").tag("")
-                ForEach(existing) { a in Text(a.displayName).tag(a.id) }
+            // An account added by hand before the portal was read: link to it instead of adding a duplicate.
+            if !existing.isEmpty {
+                Menu("Already Added As…") {
+                    ForEach(existing) { a in Button(a.displayName) { e.map(p, r, to: a.id) } }
+                }
+                .fixedSize()
+                .help("This is an account you already added at \(p.label). It will be found by its number on the portal from now on.")
             }
-            .frame(width: 220)
         }
         .font(.callout)
     }
