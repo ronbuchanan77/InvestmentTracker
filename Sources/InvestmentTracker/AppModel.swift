@@ -129,7 +129,7 @@ final class AppModel {
         catch { errorMessage = error.localizedDescription }
     }
 
-    /// Opens the ledger, creating an empty one on first launch. A new ledger opens the setup assistant.
+    /// Opens the ledger, creating an empty one on first launch. The window then opens the setup assistant on a new one.
     func open() {
         guard ledger == nil else { return }
         let file = LedgerLocation.ledgerFile
@@ -138,7 +138,6 @@ final class AppModel {
             ledger = try LedgerService(path: file.path)
             try reload()
             ledgerMonth = Fmt.currentMonth() // the ledger opens on this month (#5)
-            showSetupIfNeeded()
         } catch {
             errorMessage = error.localizedDescription
         }

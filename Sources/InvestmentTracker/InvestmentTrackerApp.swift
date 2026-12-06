@@ -12,7 +12,14 @@ struct InvestmentTrackerApp: App {
             ContentView()
                 .environment(model)
                 .background(WindowCloseGuard(model: model))
-                .task { delegate.model = model; model.open() }
+                .task {
+                    delegate.model = model
+                    model.open()
+                    // A sheet asked for while the window is still being put on screen is dropped, so the setup
+                    // assistant waits until the window is up.
+                    try? await Task.sleep(for: .milliseconds(400))
+                    model.showSetupIfNeeded()
+                }
         }
         .defaultSize(width: 1180, height: 820)
         .commands {
