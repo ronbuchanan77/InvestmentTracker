@@ -2,6 +2,23 @@
 
 Native macOS rewrite of the web app in `~/Applications/ledger-tracker`, which stays untouched. Plan: `docs/PLAN.md`.
 
+## Demo
+[![Investment Tracker demo video](docs/media/screenshots/1-dashboard.png)](docs/media/demo.mp4)
+
+[Watch the 83-second narrated demo](docs/media/demo.mp4) (narration script: `docs/media/demo-narration.txt`). It runs
+on demo mode's made-up household and fictional bank portals.
+
+| | |
+|---|---|
+| ![Net worth by institution](docs/media/screenshots/2-by-institution.png) Net worth by institution | ![Month-over-month change](docs/media/screenshots/3-change.png) Month-over-month change |
+| ![Projection](docs/media/screenshots/4-projection.png) Projection from the savings plan | ![Portal accounts page](docs/media/screenshots/5-portal.png) A portal's accounts page, read automatically |
+| ![Enter balances](docs/media/screenshots/6-enter-balances.png) Enter balances, filled from the portals | ![Add an institution](docs/media/screenshots/7-add-institution.png) Adding an institution and its sign-in |
+| ![Add an account](docs/media/screenshots/8-add-account.png) Adding an account and its "Find on portal page" text | ![Settings](docs/media/screenshots/9-settings.png) Settings: annual goals, savings plan, portal capture |
+
+To record the video again: `scripts/record-demo.sh build/demo.mp4 scripts/demo-timing.json` plays a scripted tour of
+demo mode and records the window (the first run asks for Screen Recording permission for the Demo Recorder app). The
+voiceover is added afterwards with `say` and `ffmpeg`.
+
 ## Build and run
 ```bash
 scripts/install.sh            # builds and installs /Applications/Investment Tracker.app
