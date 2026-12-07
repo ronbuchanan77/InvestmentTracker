@@ -7,6 +7,9 @@ Once a month you record the balance of each account. The app keeps the full hist
 worth over time, what changed and why, whether you hit your yearly goals, and where your savings plan is taking you.
 There is no cloud service, no account to create and no third-party code: your data is a single SQLite file on your Mac.
 
+**[Download for Mac](https://github.com/ronbuchanan77/InvestmentTracker/releases/latest)** (macOS 26 or later): open the
+DMG and drag the app onto Applications.
+
 ## Demo
 [![Investment Tracker demo video](docs/media/screenshots/1-dashboard.png)](docs/media/demo.mp4)
 
