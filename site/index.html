@@ -65,7 +65,7 @@
     background: var(--card); border: 1px solid var(--line); border-radius: 14px;
     box-shadow: 0 18px 50px rgba(29, 36, 51, 0.12); overflow: hidden;
   }
-  .shot img { display: block; width: 100%; height: auto; }
+  .shot video { display: block; width: 100%; height: auto; }
   .shot figcaption { padding: 14px 18px; font-size: 14px; color: var(--muted); border-top: 1px solid var(--line); }
 
   section { padding: 64px 0; }
@@ -118,6 +118,7 @@
   <div class="wrap">
     <a class="brand" href="#">Investment Tracker</a>
     <nav>
+      <a href="#demo">Demo</a>
       <a href="#features">Features</a>
       <a href="#screens">Screens</a>
       <a href="#privacy">Privacy</a>
@@ -144,9 +145,12 @@
     <p class="meta">The first download isn't out yet. Free and open source under the MIT licence.</p>
 <!-- end -->
 
-    <figure class="shot">
-      <img src="img/1-dashboard.png" alt="Dashboard showing total net worth and a six-month chart">
-      <figcaption>The dashboard: total net worth, month-over-month change and a chart over any period.</figcaption>
+    <figure class="shot" id="demo">
+      <video controls playsinline preload="metadata" width="1280" height="720" poster="img/1-dashboard.png">
+        <source src="demo.mp4" type="video/mp4">
+        <a href="demo.mp4">Watch the demo video</a>
+      </video>
+      <figcaption>An 83-second narrated tour, using made-up demo data. Press play, with sound on.</figcaption>
     </figure>
   </div>
 

@@ -22,6 +22,7 @@ OUT=build/site
 rm -rf "$OUT"
 mkdir -p "$OUT"
 cp -R site/img "$OUT/img"
+cp docs/media/demo.mp4 "$OUT/demo.mp4"
 URL="https://github.com/ronbuchanan77/InvestmentTracker/releases/download/v$VERSION/$DMG_NAME"
 # Keeps the <!-- if x --> ... <!-- end --> blocks that apply, then fills the {{...}} values.
 awk -v state="$STATE" -v signing="$SIGNING" '
