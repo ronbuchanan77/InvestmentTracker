@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Template: scripts/build-site.sh keeps the "if" blocks that apply and fills the double-brace values. -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Investment Tracker for Mac</title>
+<meta name="description" content="A private, local-only Mac app for tracking household net worth month by month. No cloud, no account, no third-party code.">
+<style>
+  :root {
+    --ink: #1d2433;
+    --muted: #5b6475;
+    --line: #e3e7ee;
+    --bg: #f7f8fb;
+    --card: #ffffff;
+    --accent: #1f6feb;
+    --accent-ink: #ffffff;
+    --good: #1a7f4b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    line-height: 1.55;
+  }
+  a { color: var(--accent); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  header.top {
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+  }
+  header.top .wrap {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 60px;
+  }
+  .brand { font-weight: 650; letter-spacing: -0.01em; text-decoration: none; color: var(--ink); }
+  nav a { margin-left: 22px; color: var(--muted); text-decoration: none; font-size: 15px; }
+  nav a:hover { color: var(--ink); }
+
+  .hero { padding: 72px 0 56px; text-align: center; }
+  .eyebrow {
+    display: inline-block; font-size: 13px; font-weight: 600; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--accent); margin-bottom: 14px;
+  }
+  h1 {
+    font-size: clamp(34px, 5vw, 54px); line-height: 1.08;
+    letter-spacing: -0.025em; margin: 0 0 18px; font-weight: 700;
+  }
+  .lede { font-size: 20px; color: var(--muted); max-width: 680px; margin: 0 auto 32px; }
+  .cta { display: inline-flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .btn {
+    display: inline-block; padding: 14px 26px; border-radius: 10px;
+    font-weight: 600; font-size: 16px; text-decoration: none;
+  }
+  .btn-primary { background: var(--accent); color: var(--accent-ink); }
+  .btn-primary:hover { filter: brightness(0.94); }
+  .btn-ghost { border: 1px solid var(--line); color: var(--ink); background: var(--card); }
+  .meta { margin-top: 16px; font-size: 14px; color: var(--muted); }
+
+  .shot {
+    margin: 56px auto 0; max-width: 960px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 18px 50px rgba(29, 36, 51, 0.12); overflow: hidden;
+  }
+  .shot img { display: block; width: 100%; height: auto; }
+  .shot figcaption { padding: 14px 18px; font-size: 14px; color: var(--muted); border-top: 1px solid var(--line); }
+
+  section { padding: 64px 0; }
+  section.alt { background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  h2 { font-size: 30px; letter-spacing: -0.02em; margin: 0 0 10px; }
+  .sub { color: var(--muted); margin: 0 0 36px; font-size: 17px; max-width: 700px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; }
+  .gallery figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .gallery img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); }
+  .gallery figcaption { padding: 12px 16px; font-size: 14px; color: var(--muted); }
+
+  .privacy {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 8px;
+  }
+  .privacy div { padding: 18px 20px; border-left: 3px solid var(--good); background: var(--bg); border-radius: 6px; font-size: 15px; }
+  .privacy strong { display: block; margin-bottom: 4px; }
+
+  .install {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 26px 28px; max-width: 760px;
+  }
+  .install ol { padding-left: 20px; margin: 0; }
+  .install li { margin: 6px 0; color: var(--muted); }
+  .note { font-size: 14px; color: var(--muted); margin-top: 14px; }
+  code { background: var(--bg); border: 1px solid var(--line); padding: 1px 6px; border-radius: 5px; font-size: 14px; }
+
+  .reqs { color: var(--muted); font-size: 15px; }
+
+  footer { padding: 34px 0 48px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 14px 24px; justify-content: space-between; }
+  footer a { color: var(--muted); }
+
+  @media (max-width: 640px) {
+    nav a { display: none; }
+    .hero { padding: 48px 0 40px; }
+    .lede { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#">Investment Tracker</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#screens">Screens</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#install">Install</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <span class="eyebrow">For macOS 26</span>
+    <h1>Know where your net worth stands, every month.</h1>
+    <p class="lede">A private, local-only Mac app for tracking your household's balances across every bank, brokerage and pension you use. Your data stays on your Mac.</p>
+    <div class="cta">
+<!-- if release -->
+      <a class="btn btn-primary" href="{{DOWNLOAD_URL}}">Download for Mac</a>
+<!-- end -->
+      <a class="btn btn-ghost" href="https://github.com/ronbuchanan77/InvestmentTracker">View source on GitHub</a>
+    </div>
+<!-- if release -->
+    <p class="meta">Version {{VERSION}} &middot; {{SIZE}} &middot; macOS 26 or later &middot; Free and open source under the MIT licence</p>
+<!-- end -->
+<!-- if norelease -->
+    <p class="meta">The first download isn't out yet. Free and open source under the MIT licence.</p>
+<!-- end -->
+
+    <figure class="shot">
+      <img src="img/1-dashboard.png" alt="Dashboard showing total net worth and a six-month chart">
+      <figcaption>The dashboard: total net worth, month-over-month change and a chart over any period.</figcaption>
+    </figure>
+  </div>
+
+  <section id="features" class="alt">
+    <div class="wrap">
+      <h2>Built for one monthly routine</h2>
+      <p class="sub">Once a month, record each account's balance. The app keeps the full history and shows what changed, why, and where you are headed.</p>
+      <div class="grid">
+        <div class="card"><h3>Dashboard</h3><p>Net worth over time, split by owner, institution or tax bucket such as RRSP, TFSA and non-registered.</p></div>
+        <div class="card"><h3>Change charts</h3><p>A waterfall of how net worth moved year over year or month by month.</p></div>
+        <div class="card"><h3>Enter balances</h3><p>Fill in each month's balances in one screen. Months with missing accounts are flagged as incomplete.</p></div>
+        <div class="card"><h3>Portal capture</h3><p>Sign in to your bank's site yourself. The app reads the balances off the page. Only your login ID is stored, never your password.</p></div>
+        <div class="card"><h3>Goals</h3><p>Set a target for each year and see whether you met it, missed it or are still on the way.</p></div>
+        <div class="card"><h3>Projection</h3><p>A savings plan with growth, yearly contributions and lump sums projects your net worth forward.</p></div>
+        <div class="card"><h3>Bulk load</h3><p>Export a CSV template, fill in your history and load it back. Nothing saves until the file is clean.</p></div>
+        <div class="card"><h3>Backup and restore</h3><p>One-step backups to a file you choose. A safety copy is made before every restore.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screens">
+    <div class="wrap">
+      <h2>See it in action</h2>
+      <p class="sub">Screens from the built-in demo, a made-up household with twenty years of balances. Nothing here is real data.</p>
+      <div class="gallery">
+        <figure>
+          <img src="img/2-by-institution.png" alt="Net worth broken down by institution">
+          <figcaption>Net worth by institution</figcaption>
+        </figure>
+        <figure>
+          <img src="img/4-projection.png" alt="Projection from the savings plan">
+          <figcaption>Projection from the savings plan</figcaption>
+        </figure>
+        <figure>
+          <img src="img/6-enter-balances.png" alt="Monthly balance entry screen">
+          <figcaption>Enter balances, filled from your portals</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy" class="alt">
+    <div class="wrap">
+      <h2>Your data stays with you</h2>
+      <p class="sub">No cloud service, no account to create, and no third-party code.</p>
+      <div class="privacy">
+        <div><strong>Local only</strong>Your ledger is a single SQLite file on your Mac.</div>
+        <div><strong>No passwords stored</strong>Portal capture keeps your login ID, never your password, and no cookies or sessions on disk.</div>
+        <div><strong>Audited changes</strong>Every save is a recorded transaction. Corrections keep the original value.</div>
+        <div><strong>Safety copies</strong>A copy of your ledger is saved automatically before every restore.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+<!-- if release -->
+      <p class="sub">Download the app, then move it to your Applications folder.</p>
+      <div class="install">
+        <ol>
+          <li>Download <a href="{{DOWNLOAD_URL}}"><code>{{DMG_NAME}}</code></a>.</li>
+          <li>Open it and drag <strong>Investment Tracker</strong> onto Applications.</li>
+          <li>Open the app. On first launch the Setup Assistant walks you through owners, institutions and accounts.</li>
+        </ol>
+<!-- end -->
+<!-- if notarised -->
+        <p class="note">Signed and notarised by Apple's notary service. Requires macOS 26 or later, on Apple silicon or Intel.</p>
+<!-- end -->
+<!-- if unnotarised -->
+        <p class="note"><strong>The first time you open it, macOS will block it</strong>, because this build isn't notarised by Apple. Click <em>Done</em>, then go to System Settings &rsaquo; Privacy &amp; Security, scroll down and click <em>Open Anyway</em>. You only do this once. Requires macOS 26 or later.</p>
+<!-- end -->
+<!-- if release -->
+        <p class="note">To try it on a made-up household first, quit the app and run this in Terminal:<br>
+          <code>open -n "/Applications/Investment Tracker.app" --args -demo</code></p>
+      </div>
+<!-- end -->
+<!-- if norelease -->
+      <p class="sub">There is no download yet. You can <a href="https://github.com/ronbuchanan77/InvestmentTracker#build-and-run">build it from source</a> on macOS 26.</p>
+<!-- end -->
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Investment Tracker &middot; MIT licence</span>
+    <span><a href="https://github.com/ronbuchanan77/InvestmentTracker">GitHub</a> &middot; <a href="https://github.com/ronbuchanan77/InvestmentTracker/issues">Report a problem</a></span>
+  </div>
+</footer>
+
+</body>
+</html>

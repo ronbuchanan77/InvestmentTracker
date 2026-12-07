@@ -1,0 +1,116 @@
+name: Release
+
+# Pushing a tag like v1.0.0 tests, builds, signs, notarises and publishes a GitHub Release with the DMG.
+# With none of the signing secrets set, it publishes an ad-hoc signed DMG instead and says so in the notes.
+# Running it by hand (Actions tab) does everything except publish: the DMG is kept as a build artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: macos-26
+    permissions:
+      contents: write # create the release
+      actions: write  # redeploy the landing page afterwards
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer # macOS 26 SDK, Swift 6.3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # release notes come from the commits since the last tag
+
+      - name: Check the tag matches Info.plist
+        run: |
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match CFBundleShortVersionString $version"
+            exit 1
+          fi
+
+      - name: Test
+        run: swift test
+
+      - name: Set up signing
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$DEVELOPER_ID_P12_BASE64$DEVELOPER_ID_P12_PASSWORD$APPLE_ID$APPLE_APP_SPECIFIC_PASSWORD$APPLE_TEAM_ID" ]; then
+            echo "::warning::No signing secrets: this DMG will not be notarised"
+            exit 0
+          fi
+          for name in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then echo "::error::Secret $name is not set"; exit 1; fi
+          done
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          certificate="$RUNNER_TEMP/certificate.p12"
+          echo "$DEVELOPER_ID_P12_BASE64" | base64 --decode > "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -P "$DEVELOPER_ID_P12_PASSWORD" -k "$keychain" -T /usr/bin/codesign
+          rm "$certificate"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$identity" ]; then echo "::error::No valid Developer ID Application identity in the .p12"; exit 1; fi
+          xcrun notarytool store-credentials ci-notary --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD"
+          {
+            echo "DEVELOPER_ID_APP=$identity"
+            echo "NOTARY_PROFILE=ci-notary"
+            echo "NOTARY_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
+
+      - name: Build, sign and notarise
+        run: scripts/release.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dmg
+          path: build/Investment-Tracker-${{ env.VERSION }}.dmg
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous="$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)"
+          {
+            echo "Requires macOS 26 or later (Apple silicon or Intel)."
+            echo
+            if [ -z "${DEVELOPER_ID_APP:-}" ]; then
+              echo "**This build is not notarised by Apple.** The first time you open it, macOS blocks it. Click Done,"
+              echo "then go to System Settings > Privacy & Security, scroll down and click **Open Anyway**."
+              echo
+            fi
+            echo "## Changes"
+            git log --no-merges --format='- %s (%h)' "${previous:+$previous..}$GITHUB_REF_NAME"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "build/Investment-Tracker-$VERSION.dmg" \
+            --verify-tag --title "Investment Tracker $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+      # A release made with the workflow's own token doesn't trigger other workflows, so ask for the redeploy.
+      - name: Update the landing page
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true

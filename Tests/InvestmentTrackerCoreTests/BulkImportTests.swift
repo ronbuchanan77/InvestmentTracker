@@ -14,7 +14,7 @@ private let cash = "Cash Pool / Cash for Investing (Joint)"
     #expect(rows[0][0] == "Month")
     #expect(rows[0].contains(rrsp))
     #expect(rows[1][0] == "2026-01")
-    #expect(rows[1].dropFirst().allSatisfy(\.isEmpty))
+    #expect(rows[1].dropFirst().allSatisfy { $0.isEmpty })
 }
 
 @Test func defaultMonthsAreTheTwelveBeforeCurrent() {

@@ -1,0 +1,51 @@
+name: Pages
+
+# Publishes the landing page (site/), with the version, size and download link of the latest release filled in.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # the Release workflow runs this after publishing
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26 # scripts/build-site.sh checks the DMG's notarisation ticket, which needs macOS
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest \
+            --jq '.[] | select(.isLatest) | .tagName')"
+          if [ -n "$tag" ]; then
+            gh release download "$tag" --pattern 'Investment-Tracker-*.dmg' --dir build/release
+            scripts/build-site.sh "build/release/Investment-Tracker-${tag#v}.dmg" "${tag#v}"
+          else
+            scripts/build-site.sh
+          fi
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
