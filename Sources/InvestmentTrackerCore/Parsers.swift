@@ -464,16 +464,18 @@ public func diagnosticsReport(log: [String], payload: PagePayload?, parsed: Pars
         let c = p.checksum.map { "ok: \($0.ok.map(String.init) ?? "null"), sum: \($0.sumCents), total: \($0.totalCents.map(String.init) ?? "null"), diff: \($0.diffCents.map(String.init) ?? "null")" } ?? "null"
         parsedText = clean("reader: \(p.reader.rawValue)\nrowCount: \(p.rows.count)\nchecksum: \(c)\nwarnings:\n" + p.warnings.map { "  - \($0)" }.joined(separator: "\n"))
     }
-    let lines: [String] = [
+    // Built a step at a time: as one `+` chain, Swift 6.3 gives up type-checking it.
+    var lines: [String] = [
         "Investment Tracker capture diagnostics (sanitized: digits replaced with 0, names replaced with NAME_*)",
         "Generated: \(String(isoNow(date).prefix(10)))",
         "", "== Session log ==",
-    ] + log.map(clean) + [
-        "", "== Parsed result ==", parsedText,
-        "", "== Page URL ==", payload.map { clean($0.url) } ?? "",
-        "", "== Table rows ==",
-    ] + (payload?.rows.map { clean($0.joined(separator: " | ")) } ?? []) + [
-        "", "== Visible text ==", payload.map { clean($0.text) } ?? "",
     ]
+    lines += log.map(clean)
+    let url: String = payload.map { clean($0.url) } ?? ""
+    lines += ["", "== Parsed result ==", parsedText, "", "== Page URL ==", url, "", "== Table rows =="]
+    let rows: [String] = payload?.rows.map { clean($0.joined(separator: " | ")) } ?? []
+    lines += rows
+    let text: String = payload.map { clean($0.text) } ?? ""
+    lines += ["", "== Visible text ==", text]
     return lines.joined(separator: "\n")
 }
