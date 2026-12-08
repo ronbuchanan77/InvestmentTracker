@@ -12,13 +12,24 @@ struct EnterView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
                 header(e)
-                CaptureCard()
+                summary(e)
                 if let f = e.failure { failureBanner(f) }
+                CaptureCard()
                 NewAccountsCard()
-                VStack(alignment: .leading, spacing: 10) { table(e); footer(e) }
+                Card(padding: 0, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Balances").font(.system(size: 16, weight: .semibold))
+                        Spacer()
+                        Text("\(e.rows.count) account\(e.rows.count == 1 ? "" : "s")").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 16)
+                    Divider().overlay(Theme.border)
+                    VStack(alignment: .leading, spacing: 12) { table(e); footer(e) }
+                        .padding(12)
+                }
             }
-            // The same width and margins as the Ledger and Accounts pages, so the three tables line up.
-            .padding(16)
+            .padding(Theme.pagePadding)
+            .frame(maxWidth: 1240, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Enter balances")
@@ -26,15 +37,62 @@ struct EnterView: View {
         .onChange(of: model.revision) { if e.data == nil { e.loadIfNeeded() } }
     }
 
-    /// Laid out like the Ledger's: the month on the left, the month controls on the right.
+    /// The month on the left, the month controls on the right.
     private func header(_ e: EnterSession) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(Fmt.monthLabel(e.month)).font(.title2.weight(.semibold))
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Monthly check-in").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                Text(Fmt.monthLabel(e.month)).font(.system(size: 24, weight: .semibold)).tracking(-0.4)
+            }
             Spacer()
             Button { switchMonth(e, Fmt.addMonths(e.month, -1)) } label: { Image(systemName: "chevron.left") }.help("Previous month")
             Button { switchMonth(e, Fmt.addMonths(e.month, 1)) } label: { Image(systemName: "chevron.right") }.help("Next month")
                 .disabled(e.month >= Fmt.currentMonth())
             Button("Current") { switchMonth(e, Fmt.currentMonth()) }.disabled(e.month == Fmt.currentMonth())
+        }
+    }
+
+    /// The month at a glance: its total, how much is filled in, where the balances came from, and the year's goal.
+    @ViewBuilder
+    private func summary(_ e: EnterSession) -> some View {
+        let rows = e.rows
+        let prior = rows.compactMap(\.priorCents).reduce(Int64(0), +)
+        let filled = rows.count - e.unset.count
+        let typed = e.entered.subtracting(e.captured.keys).count
+        let year = String(e.month.prefix(4))
+        let goal = model.goals.first { String($0.year) == year }
+        StatRow {
+            StatCard(title: "\(Fmt.monthLabel(e.month).prefix(3)) total", value: Fmt.money(e.total, decimals: false)) {
+                HStack(spacing: 8) {
+                    if e.entered.isEmpty {
+                        Text(prior != 0 ? "Last month \(Fmt.money(prior, decimals: false))" : "Nothing entered yet")
+                    } else if prior != 0 {
+                        ChangeChip(Double(e.total - prior) / Double(prior))
+                        Text("\(Fmt.shortMoney(e.total - prior)) vs \(Fmt.monthLabel(Fmt.addMonths(e.month, -1)).prefix(3))")
+                    } else {
+                        Text("No earlier month to compare")
+                    }
+                }
+            }
+            StatCard(title: "Accounts filled", value: "\(filled) of \(rows.count)") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressTrack(fraction: rows.isEmpty ? 0 : Double(filled) / Double(rows.count))
+                    Text(e.unset.isEmpty ? "Ready to save" : "\(e.unset.count) still to fill in")
+                }
+            }
+            StatCard(title: "From portals", value: "\(e.captured.count) captured") {
+                Text(model.profiles.isEmpty ? "No portals set up" : "\(typed) typed by hand")
+            }
+            if let goal, !e.entered.isEmpty {
+                let f = Double(e.total) / Double(goal.cents)
+                StatCard(title: "\(year) goal after saving", trailing: Fmt.money(goal.cents, decimals: false),
+                         value: String(format: "%.1f%%", f * 100)) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ProgressTrack(fraction: f)
+                        Text(goal.cents > e.total ? "\(Fmt.money(goal.cents - e.total, decimals: false)) to go" : "Goal reached")
+                    }
+                }
+            }
         }
     }
 
@@ -56,8 +114,8 @@ struct EnterView: View {
                 .help("A text file with every digit replaced by 0 and names redacted, safe to send for a parser fix.")
             Button { model.enter.failure = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
         }
-        .font(.callout).padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.bad.opacity(0.12)))
+        .font(.callout).padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.badSoft))
     }
 
     /// The same kind of table as the Ledger and Accounts pages, with the same column widths, so the three line up.
@@ -137,7 +195,7 @@ struct EnterView: View {
                 let m = e.month
                 if e.save() { model.showInLedger(m) }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.borderedProminent).controlSize(.large)
             .keyboardShortcut("s", modifiers: .command)
             .demoTarget("enter:save")
             .disabled(!e.unset.isEmpty || e.rows.isEmpty || !e.busy.isEmpty)
@@ -165,7 +223,7 @@ struct CaptureCard: View {
 
     private var card: some View {
         Card {
-            Text("Capture from portals").font(.title3.weight(.semibold))
+            Text("Capture from portals").font(.system(size: 16, weight: .semibold))
             // Side by side when each tile has room for its whole status line; otherwise one full-width row each,
             // rather than squeezing the text into wrapped, hyphenated scraps.
             ViewThatFits(in: .horizontal) {
@@ -213,9 +271,10 @@ struct CaptureCard: View {
                 }
             }
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.page))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border))
     }
 
     @ViewBuilder
@@ -269,7 +328,7 @@ struct NewAccountsCard: View {
         }
         if !pending.isEmpty {
             Card {
-                Text("New accounts on the portal").font(.title3.weight(.semibold))
+                Text("New accounts on the portal").font(.system(size: 16, weight: .semibold))
                 Text(pending.contains { p, _ in !notFound(p).isEmpty }
                      ? "Add each one to the ledger, or, if you already added it by hand, choose it under Already Added As."
                      : "Add each one to the ledger.").font(.callout).foregroundStyle(.secondary)

@@ -15,23 +15,52 @@ struct NetWorthChart: View {
     @Binding var pinned: String?
 
     private var hoveredPoint: SeriesPoint? { hovered.flatMap { h in points.first { $0.month == h } } }
-    private var singleScale: Bool { dim == .total || shown.count == 1 }
+
+    /// Breakdowns are drawn as stacked areas, so the chart shows both the total and how it's divided over time.
+    private var stacked: Bool { dim != .total }
+
+    /// The y-axis: from zero for stacked areas, tight around the line (and the goal path) for the total.
+    private var axis: (domain: ClosedRange<Double>, ticks: [Double]) {
+        if stacked {
+            let hi = points.map { p in shown.reduce(Int64(0)) { $0 + (dim.split(p)[$1] ?? 0) } }.max() ?? 0
+            return niceAxis(0, max(hi.dollars * 1.03, 1))
+        }
+        let vals = points.map(\.totalCents.dollars) + goalLine.map(\.cents.dollars)
+        let lo = vals.min() ?? 0, hi = vals.max() ?? 1
+        let pad = max((hi - lo) * 0.06, 1000)
+        return niceAxis(max(0, lo - pad), hi + pad)
+    }
 
     var body: some View {
+        let axis = axis
         Chart {
-            ForEach(shown, id: \.self) { key in
-                ForEach(points) { p in
-                    let date = MonthDate.date(p.month)
-                    let v = dim.split(p)[key]?.dollars ?? 0
-                    LineMark(x: .value("Month", date, unit: .month), y: .value("Balance", v), series: .value("Series", key))
-                        .foregroundStyle(by: .value("Series", key))
-                        .interpolationMethod(.monotone)
-                        .lineStyle(StrokeStyle(lineWidth: 2))
-                    if points.count <= 36 {
-                        PointMark(x: .value("Month", date, unit: .month), y: .value("Balance", v))
+            if stacked {
+                ForEach(shown, id: \.self) { key in
+                    ForEach(points) { p in
+                        AreaMark(x: .value("Month", MonthDate.date(p.month), unit: .month),
+                                 y: .value("Balance", dim.split(p)[key]?.dollars ?? 0), stacking: .standard)
                             .foregroundStyle(by: .value("Series", key))
-                            .symbolSize(p.month == hovered ? 60 : 22)
+                            .interpolationMethod(.monotone)
+                            .opacity(0.92)
                     }
+                }
+            } else {
+                ForEach(points) { p in
+                    AreaMark(x: .value("Month", MonthDate.date(p.month), unit: .month),
+                             yStart: .value("Base", axis.domain.lowerBound), yEnd: .value("Balance", p.totalCents.dollars))
+                        .foregroundStyle(LinearGradient(colors: [Theme.accent.opacity(0.18), Theme.accent.opacity(0.0)],
+                                                        startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
+                    LineMark(x: .value("Month", MonthDate.date(p.month), unit: .month), y: .value("Balance", p.totalCents.dollars),
+                             series: .value("Series", "Net worth"))
+                        .foregroundStyle(Theme.accent)
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 2.25, lineJoin: .round))
+                }
+                if let p = hoveredPoint {
+                    PointMark(x: .value("Month", MonthDate.date(p.month), unit: .month), y: .value("Balance", p.totalCents.dollars))
+                        .foregroundStyle(Theme.accent)
+                        .symbolSize(70)
                 }
             }
             ForEach(Array(goalLine.enumerated()), id: \.offset) { _, g in
@@ -47,7 +76,7 @@ struct NetWorthChart: View {
             }
             if let p = hoveredPoint {
                 RuleMark(x: .value("Month", MonthDate.date(p.month), unit: .month))
-                    .foregroundStyle(Color.secondary.opacity(0.35))
+                    .foregroundStyle(Theme.ink.opacity(0.3))
                     .annotation(position: .top, spacing: 4,
                                 overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                         ChartTooltip(point: p, dim: dim, goalCents: goalValue(goalLine, at: p.month)).allowsHitTesting(false)
@@ -56,17 +85,16 @@ struct NetWorthChart: View {
         }
         .chartForegroundStyleScale(domain: keys, range: keys.indices.map { Theme.color(for: keys[$0], at: $0, in: dim) })
         .chartLegend(.hidden)
-        .chartYScale(domain: .automatic(includesZero: !singleScale))
+        .chartYScale(domain: axis.domain)
         .chartYAxis {
-            AxisMarks(position: .leading) { value in
-                AxisGridLine()
+            AxisMarks(position: .leading, values: axis.ticks) { value in
+                AxisGridLine().foregroundStyle(Theme.border)
                 AxisValueLabel { if let d = value.as(Double.self) { Text(Fmt.axisMoney(Int64((d * 100).rounded()))) } }
             }
         }
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 8)) { _ in
                 AxisGridLine().foregroundStyle(.clear)
-                AxisTick()
                 AxisValueLabel(format: .dateTime.month(.abbreviated).year())
             }
         }
@@ -103,7 +131,7 @@ struct ChartTooltip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(Fmt.monthLabel(point.month)).font(.headline)
+            Text(Fmt.monthLabel(point.month)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
             // One grid for every amount, so the split rows line up with the totals above them.
             Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 4) {
                 tooltipRow("Net worth", Text(Fmt.money(point.totalCents)).bold())
@@ -119,14 +147,26 @@ struct ChartTooltip: View {
                 }
                 if dim != .total {
                     Divider()
-                    ForEach(dim.keys(in: [point], ownerOrder: Theme.ownerOrder), id: \.self) { k in tooltipRow(k, Text(Fmt.money(dim.split(point)[k]))) }
+                    let keys = dim.keys(in: [point], ownerOrder: Theme.ownerOrder)
+                    ForEach(Array(keys.enumerated()), id: \.element) { i, k in
+                        let v = dim.split(point)[k] ?? 0
+                        GridRow {
+                            HStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 2).fill(Theme.color(for: k, at: i, in: dim)).frame(width: 8, height: 8)
+                                Text(k).foregroundStyle(Theme.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Text(Fmt.money(v)).gridColumnAlignment(.trailing)
+                            Text(point.totalCents != 0 ? String(format: "%.1f%%", Double(v) / Double(point.totalCents) * 100) : "")
+                                .foregroundStyle(Theme.muted)
+                        }
+                    }
                 }
             }
             Text("Click to pin the account breakdown.").font(.caption).foregroundStyle(.secondary).padding(.top, 2)
         }
         .font(.callout).monospacedDigit()
-        .padding(10)
-        .frame(width: 290)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial).shadow(radius: 3))
+        .frame(width: 300)
+        .tooltipCard()
     }
 }

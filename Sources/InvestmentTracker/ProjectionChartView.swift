@@ -16,7 +16,7 @@ struct ProjectionChartView: View {
         case actual = "Actual", trend = "Past 3-year trend", plan = "Savings plan", goal = "Goal line"
         var color: Color {
             switch self {
-            case .actual: Theme.accent; case .trend: Theme.palette[1]; case .plan: Theme.palette[2]; case .goal: Theme.goal
+            case .actual: Theme.ink; case .trend: Theme.palette[2]; case .plan: Theme.accent; case .goal: Theme.goal
             }
         }
     }
@@ -65,7 +65,7 @@ struct ProjectionChartView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(line.color.opacity(0.5)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.page))
     }
 
     private func caption(_ p: Projection) -> String {
@@ -131,7 +131,7 @@ struct ProjectionChartView: View {
         .chartYScale(domain: .automatic(includesZero: false))
         .chartYAxis {
             AxisMarks(position: .leading) { value in
-                AxisGridLine()
+                AxisGridLine().foregroundStyle(Theme.border)
                 AxisValueLabel { if let d = value.as(Double.self) { Text(Fmt.axisMoney(Int64((d * 100).rounded()))) } }
             }
         }
@@ -177,8 +177,7 @@ struct ProjectionChartView: View {
             }
         }
         .font(.callout).monospacedDigit()
-        .padding(10)
         .frame(width: 270)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial).shadow(radius: 3))
+        .tooltipCard()
     }
 }

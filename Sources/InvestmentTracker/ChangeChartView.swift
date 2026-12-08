@@ -64,7 +64,7 @@ struct ChangeChartView: View {
         .chartYScale(domain: axis.domain)
         .chartYAxis {
             AxisMarks(position: .leading, values: axis.ticks) { value in
-                AxisGridLine()
+                AxisGridLine().foregroundStyle(Theme.border)
                 AxisValueLabel { if let d = value.as(Double.self) { Text(Fmt.axisMoney(Int64((d * 100).rounded()))) } }
             }
         }
@@ -93,8 +93,7 @@ struct StepTooltip: View {
             if step.incomplete { Badge("Includes an incomplete month", warn: true) }
         }
         .font(.callout).monospacedDigit()
-        .padding(10)
         .frame(width: 280)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial).shadow(radius: 3))
+        .tooltipCard()
     }
 }

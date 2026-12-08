@@ -72,23 +72,18 @@ struct ContentView: View {
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
-            List(SidebarItem.allCases, selection: $model.section) { s in
-                // .tag must stay the outermost modifier: under another modifier the List can't see it, falls back
-                // to the item's String id, and no longer matches the SidebarItem selection (rows stop responding).
-                Label(s.rawValue, systemImage: s.symbol)
-                    .demoTarget("sidebar:\(s.rawValue)")
-                    .badge(model.hasUnsavedEdits(s) ? Text("Unsaved").foregroundStyle(Theme.warn) : nil)
-                    .tag(s)
-            }
-            .id(model.sidebarRefresh)
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210)
+            Sidebar()
+                .id(model.sidebarRefresh)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 240)
         } detail: {
             VStack(spacing: 0) {
                 DemoBanner()
                 BackupReminder()
                 detail
             }
+            .background(Theme.page)
         }
+        .tint(Theme.accent)
         .sheet(isPresented: $model.showingSetup) { SetupAssistant() }
         .modifier(ErrorAlert(active: !model.showingSetup))
     }
@@ -119,5 +114,98 @@ struct DemoBanner: View {
             .padding(.horizontal, 16).padding(.vertical, 8)
             .background(Theme.accent.opacity(0.12))
         }
+    }
+}
+
+/// The Meridian sidebar: the app's mark, the pages, and a reminder that the data never leaves this Mac.
+struct Sidebar: View {
+    @Environment(AppModel.self) private var model
+
+    // The pages scroll in a ScrollView (with the rest pinned below it): the split view takes the title bar's
+    // height from the sidebar's scroll view, and without one the window's content slides up under the title bar.
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                brand
+                VStack(spacing: 2) {
+                    ForEach([SidebarItem.dashboard, .enter, .ledger, .accounts]) { SidebarRow(item: $0) }
+                }
+            }
+            .padding(.horizontal, 12).padding(.top, 8)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach([SidebarItem.backup, .settings]) { SidebarRow(item: $0) }
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "lock.fill").foregroundStyle(Theme.accent).font(.system(size: 13))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Private by design").font(.system(size: 12, weight: .semibold))
+                        Text(backupLine).font(.system(size: 12)).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.page))
+                .padding(.top, 14)
+            }
+            .padding(.horizontal, 12).padding(.bottom, 16)
+        }
+    }
+
+    private var brand: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(Color(light: 0x0F1B2D, dark: 0x0F1B2D))
+                Path { p in
+                    p.move(to: CGPoint(x: 7, y: 19)); p.addLine(to: CGPoint(x: 12, y: 13))
+                    p.addLine(to: CGPoint(x: 16, y: 16)); p.addLine(to: CGPoint(x: 22, y: 9))
+                }
+                .stroke(Color(light: 0x3DDC97, dark: 0x3DDC97), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            }
+            .frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Investment Tracker").font(.system(size: 14, weight: .semibold))
+                Text(LedgerLocation.isDemo ? "Demo household" : "Private ledger").font(.system(size: 12)).foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private var backupLine: String {
+        guard let s = model.backupStatus else { return "Stored only on this Mac." }
+        guard s.lastBackupAt != nil, let d = s.daysSince else { return "Stored only on this Mac. Not backed up yet." }
+        return "Stored only on this Mac. Backed up \(d == 0 ? "today" : d == 1 ? "yesterday" : "\(d) days ago")."
+    }
+}
+
+private struct SidebarRow: View {
+    @Environment(AppModel.self) private var model
+    let item: SidebarItem
+    @State private var hovering = false
+
+    var body: some View {
+        let on = (model.section ?? .dashboard) == item
+        Button { model.section = item } label: {
+            HStack(spacing: 12) {
+                Image(systemName: item.symbol).font(.system(size: 14)).frame(width: 18)
+                Text(item.rawValue).font(.system(size: 13, weight: on ? .semibold : .medium))
+                Spacer(minLength: 0)
+                if model.hasUnsavedEdits(item) {
+                    Text("Unsaved").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.warn)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Capsule().fill(Theme.warnSoft))
+                }
+            }
+            .foregroundStyle(on ? Theme.accent : Theme.ink.opacity(0.78))
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 9).fill(on ? Theme.accentSoft : hovering ? Theme.track : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .demoTarget("sidebar:\(item.rawValue)")
     }
 }

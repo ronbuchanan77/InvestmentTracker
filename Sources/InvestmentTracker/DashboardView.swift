@@ -59,55 +59,37 @@ struct DashboardView: View {
         let keys = dim.keys(in: visible, ownerOrder: Theme.ownerOrder)
         let shown = isolated.map { keys.contains($0) ? [$0] : keys } ?? keys
         let goalLine = netWorthGoalLine(visible)
-        let thisYear = model.goals.first { $0.month.prefix(4) == latest.month.prefix(4) }
-            .flatMap { g in goalResults([g], series: model.series).first }
 
         VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
             VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Text(Fmt.money(latest.totalCents, decimals: false))
-                            .font(.system(size: 34, weight: .semibold)).monospacedDigit()
-                        if latest.momCents != nil {
-                            Text("\(Fmt.signedMoney(latest.momCents)) (\(Fmt.signedPct(latest.momPct))) vs last month")
-                                .foregroundStyle(Theme.change(latest.momCents)).monospacedDigit()
-                        }
-                        if latest.incomplete { Badge("Incomplete month", warn: true) }
-                    }
-                    if let r = thisYear { goalSummary(r) }
-                }
+                header(latest)
+                summaryCards(latest)
 
-                Card {
-                    HStack {
-                        Picker("Chart", selection: $tab) {
-                            ForEach(DashboardTab.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize()
-                        .demoTarget("dash:tab")
+                Card(padding: 24, spacing: 16) {
+                    HStack(spacing: 12) {
+                        SegmentedTabs(options: DashboardTab.allCases.map { ($0, $0.rawValue) }, selection: $tab)
+                            .demoTarget("dash:tab")
                         Spacer()
-                        Picker("Time range", selection: $range) {
-                            ForEach(ChartRange.allCases) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize()
-                        .demoTarget("dash:range")
-                        .opacity(tab == .projection ? 0 : 1) // the projection always uses the last 3 years
-                        .disabled(tab == .projection)
+                        SegmentedTabs(options: ChartRange.allCases.map { ($0, $0.label) }, selection: $range)
+                            .demoTarget("dash:range")
+                            .opacity(tab == .projection ? 0 : 1) // the projection always uses the last 3 years
+                            .disabled(tab == .projection)
                     }
-                    Divider()
 
                     switch tab {
                     case .netWorth:
-                        Picker("Break down by", selection: $dim) {
-                            ForEach(ChartDimension.allCases) { Text($0.rawValue).tag($0) }
+                        HStack(spacing: 6) {
+                            ForEach(ChartDimension.allCases) { d in
+                                FilterPill(label: d == .total ? "Total" : d.rawValue, selected: dim == d) { dim = d }
+                            }
                         }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize()
                         .demoTarget("dash:dim")
                         .onChange(of: dim) { isolated = nil; hovered = nil }
                         NetWorthChart(points: visible, dim: dim, keys: keys, shown: shown, goalLine: goalLine,
                                       hovered: $hovered, pinned: $pinned)
                             .frame(height: chartHeight)
-                        if dim != .total { legend(keys) }
-                        if !goalLine.isEmpty { GoalLegend() }
+                        Divider().overlay(Theme.border)
+                        legend(keys, latest: latest, goal: !goalLine.isEmpty)
                     case .change:
                         ChangeChartView(series: model.series, months: range.rawValue, chartHeight: chartHeight)
                     case .projection:
@@ -125,6 +107,91 @@ struct DashboardView: View {
                 Card { BreakdownView(point: detail, onClose: { self.pinned = nil }, onOpen: { model.showInLedger(pinned) }) }
             }
         }
+        .frame(maxWidth: 1240, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func header(_ latest: SeriesPoint) -> some View {
+        let next = Fmt.addMonths(latest.month, 1)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("As of \(Fmt.monthLabel(latest.month))").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                Text("Overview").font(.system(size: 24, weight: .semibold)).tracking(-0.4)
+            }
+            Spacer()
+            if latest.incomplete { Badge("Incomplete month", warn: true) }
+            if next <= Fmt.currentMonth() {
+                Button { model.section = .enter } label: {
+                    Label("Enter \(Fmt.monthLabel(next)) balances", systemImage: "arrow.right")
+                        .labelStyle(TrailingIcon())
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func summaryCards(_ latest: SeriesPoint) -> some View {
+        let year = String(latest.month.prefix(4))
+        let base = model.series.last { $0.month < "\(year)-01" }
+        let thisYear = model.goals.first { String($0.year) == year }.flatMap { g in goalResults([g], series: model.series).first }
+        let projection = buildProjection(model.series, plan: model.plan)
+
+        StatRow {
+            StatCard(title: "Net worth", value: Fmt.money(latest.totalCents, decimals: false)) {
+                HStack(spacing: 8) {
+                    if latest.momCents != nil {
+                        ChangeChip(latest.momPct)
+                        Text("\(Fmt.shortMoney(latest.momCents ?? 0)) vs \(Fmt.monthLabel(Fmt.addMonths(latest.month, -1)).prefix(3))")
+                    } else {
+                        Text("First month recorded")
+                    }
+                }
+            }
+            if let base {
+                let d = latest.totalCents - base.totalCents
+                StatCard(title: "Change this year", value: Fmt.shortMoney(d)) {
+                    HStack(spacing: 8) {
+                        ChangeChip(base.totalCents != 0 ? Double(d) / Double(base.totalCents) : nil, digits: 1)
+                        Text("since January 1")
+                    }
+                }
+            }
+            if let r = thisYear {
+                StatCard(title: "\(year) goal", trailing: Fmt.money(r.goal.cents, decimals: false),
+                         value: String(format: "%.1f%%", (r.fractionOfGoal ?? 0) * 100)) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ProgressTrack(fraction: r.fractionOfGoal ?? 0)
+                        Text(goalLine(r, latest))
+                    }
+                }
+            } else {
+                StatCard(title: "\(year) goal", value: "Not set") {
+                    Button("Set a goal for \(year)") { model.section = .settings }.buttonStyle(.link)
+                }
+            }
+            if let p = projection {
+                StatCard(title: "Projected by \(p.months.last!.prefix(4))", value: compact(p.finalPlan)) {
+                    Text("On your savings plan")
+                }
+            }
+        }
+    }
+
+    private func goalLine(_ r: GoalResult, _ latest: SeriesPoint) -> String {
+        let left = r.goal.cents - latest.totalCents
+        switch r.status {
+        case .met: return "Goal met"
+        case .missed: return "Missed by \(Fmt.money(-(r.differenceCents ?? 0), decimals: false))"
+        case .ahead: return left > 0 ? "\(Fmt.money(left, decimals: false)) to go · on track" : "Goal reached"
+        case .behind: return "\(Fmt.money(max(left, 0), decimals: false)) to go · behind the goal path"
+        default: return "\(Fmt.money(max(left, 0), decimals: false)) to go"
+        }
+    }
+
+    private func compact(_ cents: Int64) -> String {
+        let d = Double(cents) / 100
+        return d >= 1e6 ? String(format: "$%.2fM", d / 1e6) : Fmt.money(cents, decimals: false)
     }
 
     /// The goal line for the Net worth chart: total only, 1Y and longer. When the latest year has a goal, the line
@@ -136,35 +203,50 @@ struct DashboardView: View {
         return goalPath(goalPath(model.goals, series: model.series), from: first, to: end)
     }
 
-    private func goalSummary(_ r: GoalResult) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "flag.fill").foregroundStyle(Theme.goal)
-            Text("\(String(r.goal.year)) goal \(Fmt.money(r.goal.cents, decimals: false))")
-            Button { model.section = .settings } label: { Image(systemName: "pencil") }
-                .buttonStyle(.borderless).help("Edit goals")
-        }
-        .font(.callout).monospacedDigit()
-    }
-
-    private func legend(_ keys: [String]) -> some View {
-        HStack(spacing: 8) {
-            ForEach(Array(keys.enumerated()), id: \.element) { i, k in
-                Button { isolated = isolated == k ? nil : k } label: {
-                    HStack(spacing: 6) {
-                        Circle().fill(Theme.color(for: k, at: i, in: dim)).frame(width: 9, height: 9)
-                        Text(k)
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Capsule().fill(isolated == k ? Color.accentColor.opacity(0.18) : Color.clear))
-                    .overlay(Capsule().strokeBorder(Color.secondary.opacity(isolated == k ? 0.8 : 0.35)))
-                    .opacity(isolated == nil || isolated == k ? 1 : 0.5)
+    /// Under the chart: each series with its latest value and share. Click one to show it alone.
+    private func legend(_ keys: [String], latest: SeriesPoint, goal: Bool) -> some View {
+        FlowLayout(spacing: 4, lineSpacing: 4) {
+            if dim == .total {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 3).fill(Theme.accent).frame(width: 12, height: 12)
+                    Text("Net worth").foregroundStyle(Theme.muted)
+                    Text(Fmt.money(latest.totalCents, decimals: false)).fontWeight(.semibold).monospacedDigit()
                 }
-                .buttonStyle(.plain)
-                .help(isolated == k ? "Show all" : "Show only \(k)")
+                .padding(.trailing, 16)
+                if goal { GoalLegend() }
+            } else {
+                let split = dim.split(latest)
+                ForEach(Array(keys.enumerated()), id: \.element) { i, k in
+                    Button { isolated = isolated == k ? nil : k } label: {
+                        HStack(spacing: 8) {
+                            RoundedRectangle(cornerRadius: 3).fill(Theme.color(for: k, at: i, in: dim)).frame(width: 12, height: 12)
+                            Text(k).foregroundStyle(Theme.muted)
+                            Text(Fmt.money(split[k] ?? 0, decimals: false)).fontWeight(.semibold).monospacedDigit()
+                            if latest.totalCents != 0 {
+                                Text(String(format: "%.1f%%", Double(split[k] ?? 0) / Double(latest.totalCents) * 100))
+                                    .foregroundStyle(Theme.muted).monospacedDigit()
+                            }
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Capsule().fill(isolated == k ? Theme.accentSoft : Color.clear))
+                        .opacity(isolated == nil || isolated == k ? 1 : 0.45)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(isolated == k ? "Show all" : "Show only \(k)")
+                }
+                if isolated != nil { Button("Show all") { isolated = nil }.buttonStyle(.link) }
             }
-            if isolated != nil { Button("Show all") { isolated = nil }.buttonStyle(.link).font(.callout) }
         }
-        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(.system(size: 13))
+    }
+}
+
+/// A label with its icon after the title, for "Continue →" style buttons.
+struct TrailingIcon: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) { configuration.title; configuration.icon }
     }
 }
 
