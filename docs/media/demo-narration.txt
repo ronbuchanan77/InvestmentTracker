@@ -1,14 +1,14 @@
-0:00.57  Investment Tracker shows your household's net worth, month by month, over three years, or all time.
-0:07.61  Break it down by owner, by institution, or by tax bucket.
-0:14.53  See how it changed, year over year, or month by month.
-0:19.37  And see where your savings plan will take you.
-0:22.69  Each month, open Enter balances and launch your bank's portal. Your login is filled in for you; just type your password.
-0:31.60  Your balances are read right off the page.
-0:34.49  Do the same for your other portals, type in any balances without one, and save the month.
-0:40.71  Everything is set up on the Accounts page: accounts, institutions, and owners.
-0:47.68  Add an institution with its portal address and your sign-in. Only your login ID is saved, never your password.
-0:56.45  Then add its accounts. The Find on portal page text, such as the account number, is how each balance is found when the portal is read.
-1:06.59  Owners are each person, plus Joint.
-1:09.34  In Settings, set a goal for each year and see whether you met it.
-1:13.20  The savings plan drives the projection, with yearly savings and lump sums.
-1:18.35  And portal capture settings fine-tune how pages are checked.
+0:00.84  Investment Tracker shows your household's net worth, month by month, over three years, or all time.
+0:08.45  Break it down by owner, by institution, or by tax bucket.
+0:15.41  See how it changed, year over year, or month by month.
+0:20.30  And see where your savings plan will take you.
+0:23.57  Each month, open Enter balances and launch your bank's portal. Your login is optionally filled in for you; just type your password.
+0:34.20  Your balances are read right off the page.
+0:37.21  Do the same for your other portals, adjust any balance if needed, type in any that have no portal, and save the month.
+0:46.18  Everything is set up on the Accounts page: accounts, institutions, and owners.
+0:53.58  Add an institution with its portal address and your sign-in. Your login ID can be saved, but never your password.
+1:02.34  Then add its accounts. The Find on portal page text, such as the account number or name, is how each balance is found when the portal is read.
+1:12.99  Add each owner, plus Joint.
+1:16.62  In Settings, set a goal for each year, and see on the Dashboard whether you met it.
+1:22.13  The savings plan drives two projections: one looks back at past years to predict the future, and the other uses your yearly savings and lump sums.
+1:32.90  And portal capture settings fine-tune how pages are checked.

@@ -13,7 +13,7 @@ DMG and drag the app onto Applications.
 ## Demo
 [![Investment Tracker demo video](docs/media/screenshots/1-dashboard.png)](docs/media/demo.mp4)
 
-[Watch the 83-second narrated demo](docs/media/demo.mp4) 
+[Watch the 97-second narrated demo](docs/media/demo.mp4) 
 
 | | |
 |---|---|

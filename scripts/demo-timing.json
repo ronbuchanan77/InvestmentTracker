@@ -1,2 +1,3 @@
-{"d.all": 2.3, "e.page": 2.8, "e.load": 2.2, "e.typed": 0.6, "e.filled": 2.5, "e.ledger": 2.4,
- "s.accounts": 3.0, "s.institutions": 2.8, "s.instFilled": 1.5, "s.instAdded": 1.9, "g.plan": 4.2, "g.capture": 4.3}
+{"d.1y": 2.3, "d.3y": 1.9, "d.all": 2.4, "e.page": 2.8, "e.load": 2.6, "e.typed": 0.8, "e.captured": 3.0, "e.filled": 4.0, "e.ledger": 3.6,
+ "s.accounts": 3.2, "s.institutions": 3.0, "s.instFilled": 1.5, "s.instAdded": 1.9, "s.acctFilled": 2.6, "s.owners": 3.0,
+ "g.goals": 3.8, "g.plan": 9.6, "g.capture": 4.4}
