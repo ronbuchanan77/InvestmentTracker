@@ -13,7 +13,7 @@ struct DashboardView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("dashboardTab") private var tab: DashboardTab = .netWorth
     @State private var dim: ChartDimension = .total
-    @State private var range: ChartRange = .oneYear
+    @State private var range: ChartRange = .all
     @State private var isolated: String?
     @State private var pinned: String?
     @State private var hovered: String?
