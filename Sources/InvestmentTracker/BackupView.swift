@@ -115,9 +115,10 @@ struct BackupReminder: View {
                 Spacer()
                 Button("Back Up Now") { model.backUpWithPanel() }
             }
-            .font(.callout)
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .background(Theme.warn.opacity(0.14))
+            .font(.system(size: 12))
+            .padding(.horizontal, Theme.pagePadding).frame(height: 40)
+            .background(Theme.warnSoft)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
         }
     }
 }

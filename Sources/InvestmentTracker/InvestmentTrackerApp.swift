@@ -22,7 +22,10 @@ struct InvestmentTrackerApp: App {
                     DemoTour.shared.start(model)
                 }
         }
-        .defaultSize(width: 1180, height: 820)
+        .defaultSize(width: 1320, height: 900)
+        // The Meridian layout draws its own sidebar right up to the window's top edge, like a web app, so the
+        // system title bar (and its toolbar) is hidden; the traffic lights float over the sidebar's top corner.
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Enter Balances") { model.section = .enter }.keyboardShortcut("n", modifiers: .command)
@@ -71,19 +74,24 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView {
+        HStack(spacing: 0) {
             Sidebar()
                 .id(model.sidebarRefresh)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 240)
-        } detail: {
+                .frame(width: 244)
+            Rectangle().fill(Theme.border).frame(width: 1)
             VStack(spacing: 0) {
                 DemoBanner()
                 BackupReminder()
                 detail
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.page)
         }
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: 980, minHeight: 640)
         .tint(Theme.accent)
+        // The design is a light one: it keeps its look whatever the Mac's appearance.
+        .preferredColorScheme(.light)
         .sheet(isPresented: $model.showingSetup) { SetupAssistant() }
         .modifier(ErrorAlert(active: !model.showingSetup))
     }
@@ -105,14 +113,17 @@ struct ContentView: View {
 struct DemoBanner: View {
     var body: some View {
         if LedgerLocation.isDemo && !DemoTour.isOn { // the recorded tour's video says it's a demo itself
-            HStack {
+            HStack(spacing: 8) {
                 Image(systemName: "theatermasks.fill").foregroundStyle(Theme.accent)
-                Text("Demo mode: a made-up household's ledger. Your own ledger isn't opened, and changes here are discarded the next time the demo starts.")
-                Spacer()
+                Text("Demo mode").fontWeight(.semibold)
+                Text("A made-up household. Your own ledger isn't opened, and changes here are discarded next time.")
+                    .foregroundStyle(Theme.muted).lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .font(.callout)
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .background(Theme.accent.opacity(0.12))
+            .font(.system(size: 12))
+            .padding(.horizontal, Theme.pagePadding).frame(height: 36)
+            .background(Theme.surface)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
         }
     }
 }
@@ -131,9 +142,10 @@ struct Sidebar: View {
                     ForEach([SidebarItem.dashboard, .enter, .ledger, .accounts]) { SidebarRow(item: $0) }
                 }
             }
-            .padding(.horizontal, 12).padding(.top, 8)
+            .padding(.horizontal, 12).padding(.top, 52) // clear of the traffic lights
         }
         .scrollBounceBehavior(.basedOnSize)
+        .background(Theme.surface)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach([SidebarItem.backup, .settings]) { SidebarRow(item: $0) }
@@ -151,6 +163,7 @@ struct Sidebar: View {
                 .padding(.top, 14)
             }
             .padding(.horizontal, 12).padding(.bottom, 16)
+            .background(Theme.surface)
         }
     }
 

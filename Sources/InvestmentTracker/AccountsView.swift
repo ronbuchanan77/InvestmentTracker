@@ -17,40 +17,41 @@ struct AccountsView: View {
     @FocusState private var searching: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Picker("Show", selection: $tab) {
-                ForEach(AccountsTab.allCases) { t in Text(t.rawValue).tag(t) }
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Accounts").font(.system(size: 24, weight: .semibold)).tracking(-0.4)
+            HStack(spacing: 12) {
+                SegmentedTabs(options: AccountsTab.allCases.map { ($0, $0.rawValue) }, selection: $tab)
+                    .demoTarget("accounts:tab")
+                Spacer()
+                if tab == .accounts {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
+                        TextField("Find account", text: $query).textFieldStyle(.plain).focused($searching)
+                    }
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 10).frame(width: 220, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Theme.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.border))
+                    Button { editing = .new } label: { Label("Add Account", systemImage: "plus") }
+                        .buttonStyle(.borderedProminent).help("Add an account")
+                } else if tab == .institutions {
+                    Button { editingInstitution = .new } label: { Label("Add Institution", systemImage: "plus") }
+                        .buttonStyle(.borderedProminent).help("Add a bank, brokerage or other institution")
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 380)
-            .demoTarget("accounts:tab")
             switch tab {
             case .accounts: AccountsTable(query: query, editing: $editing)
             case .institutions: InstitutionsEditor(editing: $editingInstitution)
             case .owners: OwnersEditor()
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(Theme.pagePadding)
+        .frame(maxWidth: 1240, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .top)
         .navigationTitle("Accounts")
-        .searchable(text: $query, placement: .toolbar, prompt: "Find account")
-        .searchFocused($searching)
         .onChange(of: query) { if !query.isEmpty { tab = .accounts } }
         .onAppear { if model.findAccount > 0 { tab = .accounts; searching = true } }
         .onChange(of: model.findAccount) { tab = .accounts; searching = true }
-        .toolbar {
-            switch tab {
-            case .accounts:
-                Button { editing = .new } label: { Label("Add Account", systemImage: "plus") }
-                    .help("Add an account")
-            case .institutions:
-                Button { editingInstitution = .new } label: { Label("Add Institution", systemImage: "plus") }
-                    .help("Add a bank, brokerage or other institution")
-            case .owners:
-                EmptyView()
-            }
-        }
         .onChange(of: DemoTour.shared.sheet) {
             switch DemoTour.shared.sheet {
             case "account": editing = .new
@@ -88,8 +89,8 @@ struct AccountsTable: View {
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Aliases, owners, tax buckets, order and the active flag change right here; use Edit for the rest. Accounts with history can't be deleted: turn off Active instead.")
-                    .font(.callout).foregroundStyle(.secondary)
-                table
+                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                table.padding(12).cardBackground()
                 Spacer(minLength: 0)
             }
         }

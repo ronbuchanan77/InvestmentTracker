@@ -32,10 +32,12 @@ struct LedgerView: View {
 
     @ViewBuilder
     private var detail: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(Fmt.monthLabel(model.ledgerMonth)).font(.title2.weight(.semibold))
-                Text("Snapshot date \(data?.snapshotDate ?? "—")").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Ledger · snapshot \(data?.snapshotDate ?? "—")").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    Text(Fmt.monthLabel(model.ledgerMonth)).font(.system(size: 24, weight: .semibold)).tracking(-0.4)
+                }
                 Spacer()
                 Menu("Bulk Load", systemImage: "square.and.arrow.down.on.square") {
                     Button("Export Empty CSV Template…") { model.exportBulkTemplate() }
@@ -48,20 +50,33 @@ struct LedgerView: View {
 
             if let data, data.exists {
                 let plan = planLedgerEdits(rows: data.rows, drafts: drafts)
-                table(data, plan).fitTableToRows()
-                HStack {
-                    Text("Total (\(plan.recordedCount) accounts)").bold()
-                    Spacer()
-                    Text(Fmt.money(plan.totalCents)).bold().monospacedDigit()
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        Text("Balances").font(.system(size: 15, weight: .semibold))
+                        Spacer()
+                        Text("\(plan.recordedCount) accounts").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 14)
+                    Divider()
+                    table(data, plan).fitTableToRows().padding(.horizontal, 12).padding(.top, 8)
+                    HStack {
+                        Text("Total").font(.system(size: 14, weight: .semibold))
+                        Spacer()
+                        Text(Fmt.money(plan.totalCents)).font(.system(size: 16, weight: .semibold)).monospacedDigit()
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 14)
                 }
-                .padding(.horizontal, 8)
+                .cardBackground()
                 saveBar(plan)
             } else if data != nil {
                 ContentUnavailableView("Nothing recorded for \(Fmt.monthLabel(model.ledgerMonth)) yet", systemImage: "tray")
+                    .frame(maxWidth: .infinity).padding(.vertical, 60)
+                    .cardBackground()
             }
             Spacer(minLength: 0)
         }
-        .padding(16)
+        .padding(Theme.pagePadding)
+        .frame(maxWidth: 1240)
     }
 
     /// Year + month pickers and a Current button (#5). Offers every month from the first recorded one to today.
