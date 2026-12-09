@@ -51,7 +51,7 @@ final class DemoTour {
         guard let model, let out = Self.output else { return }
         for _ in 0..<50 where model.window == nil { await pause(0.1) }
         guard let window = model.window else { return finish("no main window") }
-        keep = ["section", "dashboardTab", "accountsTab"].map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        keep = ["dashboardTab", "accountsTab"].map { ($0, UserDefaults.standard.object(forKey: $0)) }
 
         // A 16:9-ish window in the middle of the main screen, on the dashboard's opening view.
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
