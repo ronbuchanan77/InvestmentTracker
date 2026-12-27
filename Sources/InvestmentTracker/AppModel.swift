@@ -175,12 +175,23 @@ final class AppModel {
         enter.refresh()
     }
 
-    /// Runs a change, then reloads. Returns false (and shows the error) if it failed.
+    enum ChangeResult { case done, notWritten(Error), writtenNotReloaded(Error) }
+
+    /// Runs a change, then reloads, and tells a change that wasn't made from one that was but couldn't be read back.
+    func attemptChange(_ body: (LedgerService) throws -> Void) -> ChangeResult {
+        guard let ledger else { return .notWritten(LedgerError(500, "The ledger isn't open.")) }
+        do { try body(ledger) } catch { try? reload(); return .notWritten(error) }
+        do { try reload(); return .done } catch { try? reload(); return .writtenNotReloaded(error) }
+    }
+
+    /// Runs a change, then reloads. Returns false (and shows the error) if either failed.
     @discardableResult
     func change(_ body: (LedgerService) throws -> Void) -> Bool {
-        guard let ledger else { return false }
-        do { try body(ledger); try reload(); return true }
-        catch { errorMessage = error.localizedDescription; try? reload(); return false }
+        guard ledger != nil else { return false }
+        switch attemptChange(body) {
+        case .done: return true
+        case .notWritten(let error), .writtenNotReloaded(let error): errorMessage = error.localizedDescription; return false
+        }
     }
 
     /// Runs a ledger call, turning a thrown error into the alert.

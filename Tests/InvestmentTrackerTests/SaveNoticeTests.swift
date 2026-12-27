@@ -88,8 +88,24 @@ extension AppTests {
         s.model.saveEnteredBalances()
         #expect(s.model.saveNotice == nil && s.model.shownSection == .enter)
         #expect(s.enter.hasUnsavedChanges && s.enter.unset.isEmpty)
+        #expect(s.model.errorMessage == """
+            \(Fmt.monthLabel(s.month)) wasn't saved. Your amounts are still on this page, so you can try again.
+            SQLite error 5: database is locked
+            """)
         try lock.exec("ROLLBACK")
         s.model.saveEnteredBalances()
         #expect(s.model.saveNotice != nil)
+    }
+
+    @Test func aSaveThatWorkedButCouldNotReloadIsNotCalledUnsaved() throws {
+        let s = try filled()
+        try #require(s.model.ledger).db.exec("DROP TABLE settings") // reading everything back now fails
+        s.model.saveEnteredBalances()
+        #expect(try s.row("A").balanceCents == 1000)
+        #expect(!s.enter.hasUnsavedChanges)
+        #expect(s.model.shownSection == .ledger && s.model.saveNotice != nil)
+        let error = try #require(s.model.errorMessage)
+        #expect(error.contains("settings") && !error.contains("wasn't saved"))
+        #expect(!s.model.change { _ in }) // other callers still hear about it
     }
 }

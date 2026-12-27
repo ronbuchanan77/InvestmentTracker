@@ -142,7 +142,13 @@ final class EnterSession {
         guard let model, let page, page.canSave else { return nil }
         let m = month, new = page.entries
         var changed = 0
-        guard model.change({ changed = try $0.saveMonth(m, manual: new.typed, captured: new.captured).saved }) else { return nil }
+        switch model.attemptChange({ changed = try $0.saveMonth(m, manual: new.typed, captured: new.captured).saved }) {
+        case .done: break
+        case .notWritten(let error):
+            model.errorMessage = "\(Fmt.monthLabel(m)) wasn't saved. Your amounts are still on this page, so you can try again.\n\(error.localizedDescription)"
+            return nil
+        case .writtenNotReloaded(let error): model.errorMessage = error.localizedDescription // but it is saved
+        }
         model.portal.stop()
         load(m) // shows the saved amounts; the captures are done with
         return Saved(month: m, isFirst: !page.isSaved, changed: changed)
