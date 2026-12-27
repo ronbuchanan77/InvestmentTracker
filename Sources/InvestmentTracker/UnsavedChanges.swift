@@ -79,6 +79,8 @@ extension AppModel {
             case 0: // Save
                 guard saveEdits(page) else { shownSection = page; done(false); return }
             case 1: // Discard Changes
+                // Leave the box being edited first: closing it after the discard would put its amount back as unsaved.
+                window?.makeFirstResponder(nil)
                 discardEdits(page)
             default: // Cancel
                 done(false); return
