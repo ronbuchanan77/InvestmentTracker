@@ -45,6 +45,16 @@ extension AppTests {
         #expect(s.enter.unset.map(\.account.name) == ["D"])
         #expect(s.enter.saveBlocker != nil)
         #expect(s.enter.hasUnsavedChanges)
+        let page = try #require(s.enter.page)
+        #expect(page.rows.filter { $0.account.name != "D" }.map(page.text) == ["$1,23", "$20.00", "$30.00"])
+    }
+
+    @Test func clearingASavedBoxAloneIsUnsavedSoLeavingAsks() throws {
+        let s = try Scratch()
+        s.record(s.month, ["A": 10, "B": 20, "C": 30])
+        s.type("A", "")
+        #expect(s.enter.hasUnsavedChanges)
+        #expect(!s.enter.canSave && s.enter.saveBlocker != nil)
     }
 
     @Test func aClearedBoxOnANewMonthNeedsABalance() throws {
