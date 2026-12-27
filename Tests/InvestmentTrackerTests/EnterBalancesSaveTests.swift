@@ -1,0 +1,273 @@
+// Issue #1: saving or discarding with the cursor still in a balance box must leave nothing unsaved. These drive the
+// app's real window content (on a temporary ledger), because the fault is in how the box, the page and the save interact.
+// They use XCTest, not Swift Testing: AppKit stops the main run loop when it posts an event, which ends a Swift Testing
+// run early and reports success.
+import AppKit
+import InvestmentTrackerCore
+import SwiftUI
+import XCTest
+@testable import InvestmentTracker
+
+@MainActor
+final class EnterBalancesSaveTests: XCTestCase {
+    enum Kind: CaseIterable { case newMonth, replacedMonth, capturedPlusTyped }
+
+    func testSaveByClick() throws { try checkSave { try await $0.clickSave() } }
+    func testSaveByCommandS() throws { try checkSave { try await $0.pressCommandS() } }
+    func testSaveWhenLeavingThePage() throws {
+        try checkSave { $0.model.section = .accounts; try await $0.answer("Save") }
+    }
+    func testSaveWhenChangingMonth() throws {
+        try checkSave { try await $0.clickPreviousMonth(); try await $0.answer("Save") }
+    }
+    func testSaveWhenClosingTheWindow() throws {
+        try checkSave {
+            $0.window.performClose(nil)
+            try await $0.answer("Save")
+            await $0.settle()
+            XCTAssertNil($0.window.attachedSheet, "asked again")
+        }
+    }
+    func testSaveWhenQuitting() throws { // what AppDelegate.applicationShouldTerminate does
+        try checkSave {
+            var quits: Bool?
+            $0.model.confirmLeaving($0.model.pagesWithUnsavedEdits) { quits = $0 }
+            try await $0.answer("Save")
+            XCTAssertEqual(quits, true)
+        }
+    }
+
+    func testDiscardWhenLeavingThePage() throws {
+        try checkDiscard { $0.model.section = .accounts }
+    }
+    func testDiscardWhenChangingMonth() throws { try checkDiscard { try await $0.clickPreviousMonth() } }
+    func testDiscardWhenClosingTheWindow() throws { try checkDiscard { $0.window.performClose(nil) } }
+
+    func testLeavingAnUntouchedBoxDoesNotMarkItEntered() throws {
+        try inRunningApp { app in
+            await app.showEnter()
+            app.window.makeFirstResponder(try await app.box(0))
+            XCTAssertTrue(app.isEditing)
+            app.window.makeFirstResponder(nil)
+            XCTAssertFalse(app.isEditing)
+            XCTAssertFalse(app.model.enter.hasUnsavedChanges)
+        }
+    }
+
+    func testCancelKeepsTheCursorAndTheAmount() throws {
+        try inRunningApp { app in
+            await app.showEnter()
+            try await app.type("1234.5", inBox: 0)
+            app.model.section = .accounts
+            try await app.answer("Cancel")
+            await app.settle()
+            XCTAssertTrue(app.isEditing)
+            XCTAssertEqual(app.model.section, .enter)
+            XCTAssertEqual(app.model.enter.vals[app.ids[0]], "$1,234.5")
+        }
+    }
+
+    /// Fills in the month, ending with the cursor in the first or last box, then saves with `save`.
+    private func checkSave(_ save: @escaping @MainActor (TestApp) async throws -> Void) throws {
+        for kind in Kind.allCases {
+            for editing in [0, 2] {
+                try inRunningApp { app in
+                    let month = app.model.enter.month
+                    if kind == .replacedMonth {
+                        app.model.change { try $0.saveMonth(month, manual: app.ids.map { BalanceEntry(accountId: $0, cents: 100) }) }
+                    }
+                    await app.showEnter()
+                    // Whole dollars: leaving the box adds the cents, and it's that change that was written back.
+                    var expected: [Int64] = [111_100, 222_200, 333_300]
+                    var toType = [0, 1, 2].filter { $0 != editing } + [editing]
+                    if kind == .capturedPlusTyped {
+                        try await app.capture(cents: 987_654)
+                        expected[1] = 987_654
+                        toType.removeAll { $0 == 1 }
+                    }
+                    for i in toType { try await app.type("\(expected[i] / 100)", inBox: i) }
+                    XCTAssertTrue(app.isEditing)
+
+                    try await save(app)
+                    await app.settle()
+
+                    XCTAssertEqual(app.saved(month), expected, "\(kind), box \(editing)")
+                    XCTAssertFalse(app.model.enter.hasUnsavedChanges, "\(kind), box \(editing)")
+                }
+            }
+        }
+    }
+
+    /// Types in the first or last box, then leaves with `leave` and answers Discard Changes.
+    private func checkDiscard(_ leave: @escaping @MainActor (TestApp) async throws -> Void) throws {
+        for editing in [0, 2] {
+            try inRunningApp { app in
+                let month = app.model.enter.month
+                await app.showEnter()
+                try await app.type("1234", inBox: editing)
+                try await leave(app)
+                try await app.answer("Discard Changes")
+                await app.settle()
+                XCTAssertEqual(app.saved(month), [nil, nil, nil])
+                XCTAssertFalse(app.model.enter.hasUnsavedChanges, "box \(editing)")
+            }
+        }
+    }
+
+    /// Runs `body` while the app's event loop runs, as it does for a user: events, SwiftUI updates and sheets all work.
+    private func inRunningApp(_ body: @escaping @MainActor (TestApp) async throws -> Void) throws {
+        let app = try TestApp()
+        var result: Result<Void, Error>?
+        Task {
+            do { try await body(app); result = .success(()) } catch { result = .failure(error) }
+            app.close()
+            NSApp.stop(nil) // takes effect at the next event
+            NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                               windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: false)
+        }
+        NSApp.run()
+        try XCTUnwrap(result).get()
+    }
+}
+
+/// The app's window content on its own new ledger in a temporary folder: three accounts, the middle one at an
+/// institution with a portal.
+@MainActor
+final class TestApp {
+    struct Missing: Error { let what: String }
+
+    let model = AppModel()
+    let window: NSWindow
+    private(set) var ids: [String] = []
+    private let dir = FileManager.default.temporaryDirectory.appendingPathComponent("InvestmentTrackerTests-\(UUID().uuidString)")
+
+    init() throws {
+        // SwiftUI describes its buttons only once something like VoiceOver asks for it.
+        NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 1000), styleMask: [.titled, .closable, .resizable],
+                          backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        // Never the real ledger: stop unless the app now looks in the temporary folder.
+        setenv("INVESTMENT_TRACKER_DATA_DIR", dir.path, 1)
+        guard LedgerLocation.ledgerFile.path.hasPrefix(dir.path) else { throw Missing(what: "the temporary ledger folder") }
+        model.open()
+        model.change { L in
+            let owner = try L.createOwner(name: "Pat").id
+            let bank = try L.createInstitution(name: "Bank").id
+            let portal = try L.createInstitution(name: "Portal", portalURL: "https://portal.example/").id
+            for (inst, name) in [(bank, "First"), (portal, "Middle"), (bank, "Last")] {
+                _ = try L.createAccount(NewAccount(institutionId: inst, ownerId: owner, name: name, matchText: name))
+            }
+        }
+        guard model.accounts.count == 3 else { throw Missing(what: "the accounts") }
+        ids = ["First", "Middle", "Last"].compactMap { n in model.accounts.first { $0.name == n }?.id }
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    func showEnter() async {
+        model.shownSection = .enter
+        window.contentView = NSHostingView(rootView: ContentView().environment(model).background(WindowCloseGuard(model: model)))
+        window.orderFrontRegardless()
+        await settle()
+    }
+
+    /// Lets SwiftUI and AppKit catch up.
+    func settle(_ seconds: Double = 0.3) async { try? await Task.sleep(for: .seconds(seconds)) }
+
+    private func wait<T>(for what: String, _ find: () -> T?) async throws -> T {
+        for _ in 0..<50 {
+            if let found = find() { return found }
+            await settle(0.1)
+        }
+        throw Missing(what: what)
+    }
+
+    private func views<V: NSView>(_ type: V.Type, in v: NSView?) -> [V] {
+        guard let v else { return [] }
+        return ((v as? V).map { [$0] } ?? []) + v.subviews.flatMap { views(type, in: $0) }
+    }
+
+    /// The balance boxes, top to bottom.
+    func box(_ i: Int) async throws -> NSTextField {
+        try await wait(for: "balance boxes") {
+            let all = views(SelectingTextField.self, in: window.contentView)
+                .sorted { $0.convert(NSPoint.zero, to: nil).y > $1.convert(NSPoint.zero, to: nil).y }
+            return all.count == 3 ? all[i] : nil
+        }
+    }
+
+    var isEditing: Bool { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
+
+    func type(_ s: String, inBox i: Int) async throws {
+        window.makeFirstResponder(try await box(i))
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        for c in s { editor.insertText(String(c), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+    }
+
+    func capture(cents: Int64) async throws {
+        let p = try XCTUnwrap(model.profiles.first)
+        let page = PagePayload(text: "Middle \(Fmt.money(cents))")
+        model.portal.onStable?(p, page, model.parse(p, page))
+        await settle()
+    }
+
+    /// The month's balances in the ledger, in the page's order.
+    func saved(_ month: String) -> [Int64?] {
+        let rows = model.month(month)?.rows ?? []
+        return ids.map { id in rows.first { $0.id == id }?.balanceCents }
+    }
+
+    func clickSave() async throws {
+        let month = Fmt.monthLabel(model.enter.month)
+        try await click(["Save \(month)", "Replace \(month)"])
+    }
+
+    func clickPreviousMonth() async throws { try await click(["Back", "Previous month"]) }
+
+    /// Clicks a button on the page with the mouse, found by any of these titles.
+    private func click(_ titles: [String]) async throws {
+        await settle()
+        let frame = try await wait(for: "the \(titles[0]) button") { accessibilityFrame(of: titles, in: window.contentView) }
+        let p = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let e = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            NSApp.postEvent(e, atStart: false)
+        }
+    }
+
+    /// Where the button with one of these titles is on screen. SwiftUI's buttons aren't views, but VoiceOver sees them.
+    private func accessibilityFrame(of titles: [String], in element: Any?) -> NSRect? {
+        guard let o = element as AnyObject? else { return nil }
+        if let label = o.accessibilityLabel?() ?? nil, titles.contains(label) { return o.accessibilityFrame?() }
+        for child in (o.accessibilityChildren?() ?? nil) ?? [] {
+            if let frame = accessibilityFrame(of: titles, in: child) { return frame }
+        }
+        return nil
+    }
+
+    func pressCommandS() async throws {
+        await settle()
+        let e = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, characters: "s",
+                                              charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
+        // Straight to the window: the app passes key presses only to the key window, and a test's window may not be it.
+        // The leftover from issue #1 doesn't show this way, only with a real key press; testSaveByClick shows it.
+        XCTAssertTrue(window.performKeyEquivalent(with: e))
+    }
+
+    /// Clicks a button of the Save / Discard Changes / Cancel question.
+    func answer(_ title: String) async throws {
+        let button = try await wait(for: "the \(title) button") {
+            views(NSButton.self, in: window.attachedSheet?.contentView).first { $0.title == title }
+        }
+        button.performClick(nil)
+        _ = try await wait(for: "the question to close") { window.attachedSheet == nil ? true : nil }
+    }
+}

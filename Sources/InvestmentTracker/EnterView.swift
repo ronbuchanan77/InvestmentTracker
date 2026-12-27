@@ -192,6 +192,8 @@ struct EnterView: View {
             }
             Spacer()
             Button("\(e.data?.exists == true ? "Replace" : "Save") \(Fmt.monthLabel(e.month))") {
+                // Leave the box being edited first: closing it after the save would put its amount back as unsaved.
+                model.window?.makeFirstResponder(nil)
                 let m = e.month
                 if e.save() { model.showInLedger(m) }
             }
