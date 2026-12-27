@@ -82,7 +82,7 @@ never opened. A banner on every page says it's the demo.
 
 To record the demo video again: `scripts/record-demo.sh build/demo.mp4 scripts/demo-timing.json` plays a scripted tour
 of demo mode and records the window (the first run asks for Screen Recording permission for the Demo Recorder app).
-The voiceover is added afterwards with `say` and `ffmpeg`.
+The voiceover is Kokoro's `af_heart` voice, added afterwards with `ffmpeg` at the times in `docs/media/demo-narration.txt`.
 
 ## License
 MIT. See [LICENSE](LICENSE).
