@@ -6,18 +6,14 @@ import Observation
 /// and so an automatic capture lands even if the page isn't showing. Nothing is saved until save().
 @MainActor @Observable
 final class EnterSession {
-    struct Captured: Equatable { let key: String; let parsedCents: Int64; let profile: String; let largeChange: Bool }
     struct LastCapture { let payload: PagePayload; let parsed: ParseResult }
     struct Failure { let text: String; var debugFile: URL? }
 
     @ObservationIgnored weak var model: AppModel?
 
     private(set) var month = Fmt.currentMonth()
-    private(set) var data: MonthData?
-    var vals: [String: String] = [:]
-    var entered: Set<String> = []
-    var errors: [String: String] = [:]
-    private(set) var captured: [String: Captured] = [:]   // accountId → what the portal showed
+    /// The month's boxes, captures and rules. nil until the page is first shown.
+    private(set) var page: EnterMonth?
     private(set) var results: [String: Staging] = [:]      // profile id → latest staging
     private(set) var lastCaptures: [String: LastCapture] = [:]
     private(set) var latest: LastCapture?                  // most recent capture of any profile (for diagnostics)
@@ -25,40 +21,39 @@ final class EnterSession {
     var busy = ""
     var reg: [String: (name: String, owner: String)] = [:] // staging key → registration form
 
-    var rows: [MonthRow] { data?.rows.filter { $0.account.active } ?? [] }
-    var unset: [MonthRow] { rows.filter { !entered.contains($0.id) } }
-    var total: Int64 { rows.reduce(0) { $0 + (Fmt.parseCents(vals[$1.id] ?? "") ?? 0) } }
+    var rows: [MonthRow] { page?.rows ?? [] }
+    var unset: [MonthRow] { page?.unfilled ?? [] }
 
-    /// True once a balance has been typed, copied or captured for this month and not yet saved.
-    var hasUnsavedChanges: Bool { !entered.isEmpty }
+    /// True while the page holds an amount that isn't in the ledger.
+    var hasUnsavedChanges: Bool { page?.isDirty ?? false }
 
     /// Why Save is unavailable right now, or nil if it can be tried.
-    var saveBlocker: String? {
-        if !busy.isEmpty { return "A capture is still being read." }
-        if !unset.isEmpty {
-            return "\(unset.count) account\(unset.count > 1 ? "s" : "") still need\(unset.count > 1 ? "" : "s") a balance, so \(Fmt.monthLabel(month)) can't be saved yet."
-        }
-        return nil
-    }
+    var saveBlocker: String? { busy.isEmpty ? page?.saveBlocker : "A capture is still being read." }
+    var canSave: Bool { busy.isEmpty && page?.canSave == true }
 
-    /// Switches month. Every month starts from a clean slate: $0.00 in red until captured, typed or filled.
+    /// Shows a month as it is recorded, dropping anything unsaved and this session's captures.
     /// Future months are never entered: asking for one lands on the current month.
     func load(_ requested: String) {
         let m = min(requested, Fmt.currentMonth())
         month = m
-        data = model?.month(m)
-        vals = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, Fmt.money(0)) })
-        entered = []; errors = [:]; captured = [:]; results = [:]; reg = [:]
+        page = model?.month(m).map(EnterMonth.init)
+        results = [:]; reg = [:]
     }
 
-    func loadIfNeeded() { if data == nil { load(month) } }
+    func loadIfNeeded() { if page == nil { load(month) } }
 
-    func setValue(_ id: String, _ v: String) { vals[id] = v; entered.insert(id); errors[id] = nil }
+    /// Catches up with the ledger after any change to it, keeping unsaved amounts and captures.
+    func refresh() {
+        guard page != nil, let now = model?.month(month) else { return }
+        page?.rebase(on: now)
+    }
+
+    func setValue(_ id: String, _ v: String) { page?.type(id, v) }
 
     /// Copies one account's last-month balance into this month.
     func copyFromLast(_ id: String) {
         guard let p = rows.first(where: { $0.id == id })?.priorCents else { return }
-        vals[id] = Fmt.money(p); entered.insert(id); errors[id] = nil
+        page?.type(id, Fmt.money(p))
     }
 
     // ----- captures -----
@@ -68,23 +63,16 @@ final class EnterSession {
         let c = LastCapture(payload: payload, parsed: parsed)
         lastCaptures[profile.id] = c
         latest = c
-        restage(profile)
+        loadIfNeeded()
+        stage(profile)
     }
 
-    func restage(_ profile: PortalProfile) {
+    /// `again` stages a page already in the table, once an account it showed has been added or linked.
+    private func stage(_ profile: PortalProfile, again: Bool = false) {
         guard let c = lastCaptures[profile.id],
               let st = model?.attempt({ try $0.evaluate(month, c.parsed, institutionId: profile.institutionId, owner: profile.owner) }) else { return }
-        apply(profile.id, st)
-    }
-
-    private func apply(_ profileId: String, _ st: Staging) {
-        let known = st.rows.filter { $0.accountId != nil }
-        for r in known { vals[r.accountId!] = Fmt.money(r.parsedCents); entered.insert(r.accountId!); errors[r.accountId!] = nil }
-        captured = captured.filter { $0.value.profile != profileId }
-        for r in known {
-            captured[r.accountId!] = Captured(key: r.key, parsedCents: r.parsedCents, profile: profileId, largeChange: r.flags.contains("large-change"))
-        }
-        results[profileId] = st
+        page?.capture(st, profile: profile.id, keepingTyped: again)
+        results[profile.id] = st
     }
 
     /// Manual "Capture now": reads the open portal page, parses it, and stages the result.
@@ -122,7 +110,7 @@ final class EnterSession {
         return (r.suggest?.name ?? r.name, owner)
     }
 
-    /// Registers an account the portal showed that the ledger didn't know, then re-stages that capture.
+    /// Registers an account the portal showed that the ledger didn't know, then stages that capture again.
     /// What the reader identified it by becomes the account's match text, so the next capture knows it.
     func register(_ profile: PortalProfile, _ r: StagingRow) {
         guard let s = r.suggest, let model else { return }
@@ -133,8 +121,7 @@ final class EnterSession {
         let a = NewAccount(institutionId: s.institutionId, ownerId: owner.id, name: f.name, matchText: s.matchText,
                            taxBucket: s.taxBucket)
         guard model.change({ try $0.createAccount(a) }) else { return }
-        refreshRows()
-        restage(profile)
+        stage(profile, again: true)
         failure = nil
     }
 
@@ -143,34 +130,27 @@ final class EnterSession {
     func map(_ profile: PortalProfile, _ r: StagingRow, to accountId: String) {
         guard !accountId.isEmpty, let s = r.suggest, let model else { return }
         guard model.change({ try $0.updateAccount(accountId, AccountPatch(matchText: s.matchText)) }) else { return }
-        refreshRows()
-        restage(profile)
-    }
-
-    /// Re-reads the month after accounts changed, keeping what was typed; new rows start unset.
-    private func refreshRows() {
-        guard let model else { return }
-        data = model.month(month)
-        for row in rows where vals[row.id] == nil { vals[row.id] = Fmt.money(0) }
+        stage(profile, again: true)
     }
 
     // ----- save -----
 
-    /// Saves typed and captured balances together. Returns true on success.
-    func save() -> Bool {
-        guard let model else { return false }
-        var manual: [BalanceEntry] = [], caps: [CapturedEntry] = [], errs: [String: String] = [:]
-        for r in rows where entered.contains(r.id) {
-            guard let cents = Fmt.parseCents(vals[r.id] ?? "") else { errs[r.id] = "Enter a number like 12,345.67 (no negatives)."; continue }
-            if let c = captured[r.id] { caps.append(CapturedEntry(accountId: r.id, parsedCents: c.parsedCents, cents: cents)) }
-            else { manual.append(BalanceEntry(accountId: r.id, cents: cents)) }
+    struct Saved { let month: String; let isFirst: Bool; let changed: Int }
+
+    /// Saves what differs from the ledger, typed and captured together. Returns what was saved, or nil if it failed.
+    func save() -> Saved? {
+        guard let model, let page, page.canSave else { return nil }
+        let m = month, new = page.entries
+        var changed = 0
+        switch model.attemptChange({ changed = try $0.saveMonth(m, manual: new.typed, captured: new.captured).saved }) {
+        case .done: break
+        case .notWritten(let error):
+            model.errorMessage = "\(Fmt.monthLabel(m)) wasn't saved. Your amounts are still on this page, so you can try again.\n\(error.localizedDescription)"
+            return nil
+        case .writtenNotReloaded(let error): model.errorMessage = error.localizedDescription // but it is saved
         }
-        errors = errs
-        guard errs.isEmpty, !(manual.isEmpty && caps.isEmpty) else { return false }
-        let m = month
-        guard model.change({ try $0.saveMonth(m, manual: manual, captured: caps) }) else { return false }
         model.portal.stop()
-        load(m) // fresh slate; the saved values now show as "Saved before"
-        return true
+        load(m) // shows the saved amounts; the captures are done with
+        return Saved(month: m, isFirst: !page.isSaved, changed: changed)
     }
 }

@@ -43,6 +43,24 @@ final class EnterBalancesSaveTests: XCTestCase {
     func testDiscardWhenChangingMonth() throws { try checkDiscard { try await $0.pressPreviousMonth() } }
     func testDiscardWhenClosingTheWindow() throws { try checkDiscard { $0.window.performClose(nil) } }
 
+    func testRevertKeepsTheSavedAmount() throws {
+        for editing in [0, 2] {
+            try inRunningApp { app in
+                let month = app.model.enter.month
+                app.model.change { try $0.saveMonth(month, manual: app.ids.map { BalanceEntry(accountId: $0, cents: 100) }) }
+                await app.showEnter()
+                try await app.type("1234", inBox: editing)
+                XCTAssertTrue(app.model.enter.hasUnsavedChanges)
+                try await app.pressRevert()
+                await app.settle()
+                XCTAssertFalse(app.model.enter.hasUnsavedChanges, "box \(editing)")
+                let shown = try await app.box(editing).stringValue
+                XCTAssertEqual(shown, "$1.00", "box \(editing)")
+                XCTAssertEqual(app.saved(month), [100, 100, 100])
+            }
+        }
+    }
+
     func testLeavingAnUntouchedBoxDoesNotMarkItEntered() throws {
         try inRunningApp { app in
             await app.showEnter()
@@ -63,7 +81,7 @@ final class EnterBalancesSaveTests: XCTestCase {
             await app.settle()
             XCTAssertTrue(app.isEditing)
             XCTAssertEqual(app.model.section, .enter)
-            XCTAssertEqual(app.model.enter.vals[app.ids[0]], "$1,234.5")
+            XCTAssertEqual(app.model.enter.page?.drafts[app.ids[0]], "$1,234.5")
         }
     }
 
@@ -178,6 +196,8 @@ final class TestApp {
         window.contentView = NSHostingView(rootView: ContentView().environment(model).background(WindowCloseGuard(model: model)))
         window.orderBack(nil)
         window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        // Without a window that is ordered in, a question would open on screen on its own.
+        precondition(window.isVisible, "the test window isn't ordered in")
         await settle()
     }
 
@@ -229,8 +249,10 @@ final class TestApp {
 
     func pressSave() async throws {
         let month = Fmt.monthLabel(model.enter.month)
-        try await press(["Save \(month)", "Replace \(month)"])
+        try await press(["Save \(month)", "Save Changes"])
     }
+
+    func pressRevert() async throws { try await press(["Revert"]) }
 
     func pressPreviousMonth() async throws { try await press(["Back", "Previous month"]) }
 
@@ -269,14 +291,5 @@ final class TestApp {
         }
         button.performClick(nil)
         _ = try await wait(for: "the question to close") { window.attachedSheet == nil ? true : nil }
-    }
-}
-
-/// A window that can sit off every screen, and whose sheets are as invisible as it is.
-final class QuietWindow: NSWindow {
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-    override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
-        sheet.alphaValue = 0
-        super.beginSheet(sheet, completionHandler: completionHandler)
     }
 }

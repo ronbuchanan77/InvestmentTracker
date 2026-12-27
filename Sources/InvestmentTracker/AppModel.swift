@@ -48,7 +48,7 @@ final class AppModel {
 
     /// The page showing. The app always opens on the dashboard. Change pages through `section`, which asks first
     /// when the page being left has unsaved edits.
-    var shownSection: SidebarItem? = .dashboard
+    var shownSection: SidebarItem? = .dashboard { didSet { if shownSection != .ledger { saveNotice = nil } } }
     /// Sidebar selection, so other views can jump to a page. Setting it leaves the current page only once any unsaved
     /// edits there are saved or discarded (see UnsavedChanges.swift); if the user cancels, the page stays.
     var section: SidebarItem? {
@@ -70,7 +70,10 @@ final class AppModel {
     /// The month the Ledger view shows, so other views can jump there.
     /// Bumped by Edit ▸ Find Account (⌘F) so the Accounts page focuses its search box.
     var findAccount = 0
-    var ledgerMonth: String = Fmt.currentMonth()
+    var ledgerMonth: String = Fmt.currentMonth() { didSet { if ledgerMonth != oldValue { saveNotice = nil } } }
+    /// What the save that opened the Ledger did, shown at its top until the user leaves the Ledger, changes its month
+    /// or edits a balance.
+    var saveNotice: String?
 
     var latest: SeriesPoint? { series.last }
 
@@ -169,14 +172,26 @@ final class AppModel {
         plan = try ledger.savingsPlan()
         backupStatus = try ledger.backupStatus()
         revision += 1
+        enter.refresh()
     }
 
-    /// Runs a change, then reloads. Returns false (and shows the error) if it failed.
+    enum ChangeResult { case done, notWritten(Error), writtenNotReloaded(Error) }
+
+    /// Runs a change, then reloads, and tells a change that wasn't made from one that was but couldn't be read back.
+    func attemptChange(_ body: (LedgerService) throws -> Void) -> ChangeResult {
+        guard let ledger else { return .notWritten(LedgerError(500, "The ledger isn't open.")) }
+        do { try body(ledger) } catch { try? reload(); return .notWritten(error) }
+        do { try reload(); return .done } catch { try? reload(); return .writtenNotReloaded(error) }
+    }
+
+    /// Runs a change, then reloads. Returns false (and shows the error) if either failed.
     @discardableResult
     func change(_ body: (LedgerService) throws -> Void) -> Bool {
-        guard let ledger else { return false }
-        do { try body(ledger); try reload(); return true }
-        catch { errorMessage = error.localizedDescription; try? reload(); return false }
+        guard ledger != nil else { return false }
+        switch attemptChange(body) {
+        case .done: return true
+        case .notWritten(let error), .writtenNotReloaded(let error): errorMessage = error.localizedDescription; return false
+        }
     }
 
     /// Runs a ledger call, turning a thrown error into the alert.
@@ -229,6 +244,7 @@ final class AppModel {
         pendingBulkImport = nil
         var saved: Int?
         change { saved = try $0.commitBulkImport(plan) }
+        if saved != nil { saveNotice = nil } // its total may no longer be the table's
         return saved
     }
 
@@ -292,5 +308,20 @@ final class AppModel {
     func showInLedger(_ month: String) {
         ledgerMonth = month
         section = .ledger
+    }
+
+    /// Enter balances' Save button: saves, then opens the month in the Ledger.
+    func saveEnteredBalances() {
+        // Leave the box being edited first: closing it after the save would put its amount back as unsaved.
+        window?.makeFirstResponder(nil)
+        guard let s = enter.save() else { return }
+        showInLedger(s.month)
+        saveNotice = month(s.month).map { InvestmentTrackerCore.saveNotice($0, changed: s.isFirst ? nil : s.changed) }
+    }
+
+    /// Enter balances' Revert button: back to the saved amounts. It leaves the box being edited first, as Save does.
+    func revertEnteredBalances() {
+        window?.makeFirstResponder(nil)
+        enter.load(enter.month)
     }
 }

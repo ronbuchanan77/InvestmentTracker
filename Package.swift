@@ -14,7 +14,7 @@ let package = Package(
         // The SwiftUI app. scripts/build-app.sh wraps it into "Investment Tracker.app".
         .executableTarget(name: "InvestmentTracker", dependencies: ["InvestmentTrackerCore"]),
         .testTarget(name: "InvestmentTrackerCoreTests", dependencies: ["InvestmentTrackerCore"]),
-        // Drives the real pages in a window, on a temporary ledger.
+        // The app's own state and its real pages, on scratch ledgers. Any window they need is hidden.
         .testTarget(name: "InvestmentTrackerTests", dependencies: ["InvestmentTracker", "InvestmentTrackerCore"]),
     ],
     swiftLanguageModes: [.v5]

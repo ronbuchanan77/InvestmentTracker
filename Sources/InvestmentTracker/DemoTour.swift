@@ -149,8 +149,7 @@ final class DemoTour {
         await pause("e.filled", 1.9)
         mark("save")
         await click(target("enter:save"))
-        let m = model.enter.month
-        if model.enter.save() { model.showInLedger(m) }
+        model.saveEnteredBalances()
         await pause("e.ledger", 2.0)
 
         // 4. Setting up: the accounts, then adding an institution with its portal and a sign-in, then an account
