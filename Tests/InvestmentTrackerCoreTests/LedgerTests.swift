@@ -165,7 +165,7 @@ private func expectError(_ pattern: String, _ body: () throws -> Void) {
     #expect(by["SUNLIFE-RRSP"]?.source == "adjustment")
     #expect(by["SUNLIFE-RRSP"]?.originalCents == 700)
     // Stored values stay as they are; only the display labels are past tense (#6).
-    #expect(by["SUNLIFE-DCPP"]?.source.map(sourceLabel) == "Scraped")
+    #expect(by["SUNLIFE-DCPP"]?.source.map(sourceLabel) == "Captured")
     #expect(sourceLabel("manual") == "Manual")
     #expect(sourceLabel("adjustment") == "Adjusted")
     #expect(sourceLabel("unknown") == "unknown")

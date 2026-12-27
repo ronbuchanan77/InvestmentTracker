@@ -8,7 +8,7 @@ public let SOURCES = ["manual", "scrape", "adjustment"]
 public func sourceLabel(_ source: String) -> String {
     switch source {
     case "manual": return "Manual"
-    case "scrape": return "Scraped"
+    case "scrape": return "Captured"
     case "adjustment": return "Adjusted"
     default: return source
     }

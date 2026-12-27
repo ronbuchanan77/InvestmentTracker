@@ -9,7 +9,7 @@ import Testing
 /// An AppModel on its own ledger in a new temporary folder, never the real one: three accounts, "A" to "C",
 /// the first two at a bank with a portal.
 @MainActor
-struct Scratch {
+final class Scratch {
     let model = AppModel()
     let folder: URL
     let month = Fmt.currentMonth()
@@ -33,6 +33,8 @@ struct Scratch {
         try model.reload()
         enter.loadIfNeeded()
     }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
 
     func id(_ name: String) -> String { ids[name]! }
     func type(_ name: String, _ text: String) { enter.setValue(id(name), text) }
