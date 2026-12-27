@@ -12,13 +12,13 @@ import XCTest
 final class EnterBalancesSaveTests: XCTestCase {
     enum Kind: CaseIterable { case newMonth, replacedMonth, capturedPlusTyped }
 
-    func testSaveByClick() throws { try checkSave { try await $0.clickSave() } }
+    func testSaveByButton() throws { try checkSave { try await $0.pressSave() } }
     func testSaveByCommandS() throws { try checkSave { try await $0.pressCommandS() } }
     func testSaveWhenLeavingThePage() throws {
         try checkSave { $0.model.section = .accounts; try await $0.answer("Save") }
     }
     func testSaveWhenChangingMonth() throws {
-        try checkSave { try await $0.clickPreviousMonth(); try await $0.answer("Save") }
+        try checkSave { try await $0.pressPreviousMonth(); try await $0.answer("Save") }
     }
     func testSaveWhenClosingTheWindow() throws {
         try checkSave {
@@ -40,7 +40,7 @@ final class EnterBalancesSaveTests: XCTestCase {
     func testDiscardWhenLeavingThePage() throws {
         try checkDiscard { $0.model.section = .accounts }
     }
-    func testDiscardWhenChangingMonth() throws { try checkDiscard { try await $0.clickPreviousMonth() } }
+    func testDiscardWhenChangingMonth() throws { try checkDiscard { try await $0.pressPreviousMonth() } }
     func testDiscardWhenClosingTheWindow() throws { try checkDiscard { $0.window.performClose(nil) } }
 
     func testLeavingAnUntouchedBoxDoesNotMarkItEntered() throws {
@@ -223,31 +223,27 @@ final class TestApp {
         return ids.map { id in rows.first { $0.id == id }?.balanceCents }
     }
 
-    func clickSave() async throws {
+    func pressSave() async throws {
         let month = Fmt.monthLabel(model.enter.month)
-        try await click(["Save \(month)", "Replace \(month)"])
+        try await press(["Save \(month)", "Replace \(month)"])
     }
 
-    func clickPreviousMonth() async throws { try await click(["Back", "Previous month"]) }
+    func pressPreviousMonth() async throws { try await press(["Back", "Previous month"]) }
 
-    /// Clicks a button on the page with the mouse, found by any of these titles.
-    private func click(_ titles: [String]) async throws {
+    /// Presses a button on the page, found by any of these titles, the way VoiceOver does. Not with mouse events:
+    /// those don't reach the page while the screen is locked.
+    private func press(_ titles: [String]) async throws {
         await settle()
-        let frame = try await wait(for: "the \(titles[0]) button") { accessibilityFrame(of: titles, in: window.contentView) }
-        let p = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let e = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            NSApp.postEvent(e, atStart: false)
-        }
+        let button = try await wait(for: "the \(titles[0]) button") { accessibilityElement(titled: titles, in: window.contentView) }
+        XCTAssertEqual(button.accessibilityPerformPress?(), true, "pressing \(titles[0])")
     }
 
-    /// Where the button with one of these titles is on screen. SwiftUI's buttons aren't views, but VoiceOver sees them.
-    private func accessibilityFrame(of titles: [String], in element: Any?) -> NSRect? {
+    /// The button with one of these titles. SwiftUI's buttons aren't views, but VoiceOver sees them.
+    private func accessibilityElement(titled titles: [String], in element: Any?) -> AnyObject? {
         guard let o = element as AnyObject? else { return nil }
-        if let label = o.accessibilityLabel?() ?? nil, titles.contains(label) { return o.accessibilityFrame?() }
+        if let label = o.accessibilityLabel?() ?? nil, titles.contains(label) { return o }
         for child in (o.accessibilityChildren?() ?? nil) ?? [] {
-            if let frame = accessibilityFrame(of: titles, in: child) { return frame }
+            if let found = accessibilityElement(titled: titles, in: child) { return found }
         }
         return nil
     }
@@ -258,7 +254,7 @@ final class TestApp {
                                               windowNumber: window.windowNumber, context: nil, characters: "s",
                                               charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
         // Straight to the window: the app passes key presses only to the key window, and a test's window may not be it.
-        // The leftover from issue #1 doesn't show this way, only with a real key press; testSaveByClick shows it.
+        // The leftover from issue #1 doesn't show this way, only with a real key press; testSaveByButton shows it.
         XCTAssertTrue(window.performKeyEquivalent(with: e))
     }
 
