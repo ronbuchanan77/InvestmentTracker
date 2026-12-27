@@ -14,6 +14,8 @@ let package = Package(
         // The SwiftUI app. scripts/build-app.sh wraps it into "Investment Tracker.app".
         .executableTarget(name: "InvestmentTracker", dependencies: ["InvestmentTrackerCore"]),
         .testTarget(name: "InvestmentTrackerCoreTests", dependencies: ["InvestmentTrackerCore"]),
+        // The app's own state (AppModel and the Enter balances session), on scratch ledgers.
+        .testTarget(name: "InvestmentTrackerTests", dependencies: ["InvestmentTracker", "InvestmentTrackerCore"]),
     ],
     swiftLanguageModes: [.v5]
 )

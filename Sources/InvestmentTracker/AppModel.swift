@@ -169,6 +169,7 @@ final class AppModel {
         plan = try ledger.savingsPlan()
         backupStatus = try ledger.backupStatus()
         revision += 1
+        enter.refresh()
     }
 
     /// Runs a change, then reloads. Returns false (and shows the error) if it failed.

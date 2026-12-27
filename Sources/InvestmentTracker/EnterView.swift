@@ -12,7 +12,7 @@ struct EnterView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
                 header(e)
-                summary(e)
+                if let page = e.page { summary(page) }
                 if let f = e.failure { failureBanner(f) }
                 CaptureCard()
                 NewAccountsCard()
@@ -24,8 +24,10 @@ struct EnterView: View {
                     }
                     .padding(.horizontal, 20).padding(.vertical, 16)
                     Divider().overlay(Theme.border)
-                    VStack(alignment: .leading, spacing: 12) { table(e); footer(e) }
-                        .padding(12)
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let page = e.page { table(e, page); footer(e, page) }
+                    }
+                    .padding(12)
                 }
             }
             .padding(Theme.pagePadding)
@@ -34,7 +36,7 @@ struct EnterView: View {
         }
         .navigationTitle("Enter balances")
         .onAppear { e.loadIfNeeded() }
-        .onChange(of: model.revision) { if e.data == nil { e.loadIfNeeded() } }
+        .onChange(of: model.revision) { e.loadIfNeeded() }
     }
 
     /// The month on the left, the month controls on the right.
@@ -53,50 +55,46 @@ struct EnterView: View {
     }
 
     /// The month at a glance: its total, how much is filled in, where the balances came from, and the year's goal.
-    @ViewBuilder
-    private func summary(_ e: EnterSession) -> some View {
-        let rows = e.rows
-        let prior = rows.compactMap(\.priorCents).reduce(Int64(0), +)
-        let filled = rows.count - e.unset.count
-        let typed = e.entered.subtracting(e.captured.keys).count
-        let year = String(e.month.prefix(4))
-        let goal = model.goals.first { String($0.year) == year }
-        StatRow {
-            StatCard(title: "\(Fmt.monthLabel(e.month).prefix(3)) total", value: Fmt.money(e.total, decimals: false)) {
+    private func summary(_ page: EnterMonth) -> some View {
+        let total = page.totalCents, prior = page.priorCents
+        let sources = page.sources
+        let goal = model.goals.first { String($0.year) == page.month.prefix(4) }
+        return StatRow {
+            StatCard(title: "\(Fmt.monthLabel(page.month).prefix(3)) total", value: Fmt.money(total, decimals: false)) {
                 HStack(spacing: 8) {
-                    if e.entered.isEmpty {
+                    if page.isBlank {
                         Text(prior != 0 ? "Last month \(Fmt.money(prior, decimals: false))" : "Nothing entered yet")
                     } else if prior != 0 {
-                        ChangeChip(Double(e.total - prior) / Double(prior))
-                        Text("\(Fmt.shortMoney(e.total - prior)) vs \(Fmt.monthLabel(Fmt.addMonths(e.month, -1)).prefix(3))")
+                        ChangeChip(Double(total - prior) / Double(prior))
+                        Text("\(Fmt.shortMoney(total - prior)) vs \(Fmt.monthLabel(Fmt.addMonths(page.month, -1)).prefix(3))")
                     } else {
                         Text("No earlier month to compare")
                     }
                 }
             }
-            StatCard(title: "Accounts filled", value: "\(filled) of \(rows.count)") {
+            StatCard(title: "Accounts filled", value: "\(page.filledCount) of \(page.rows.count)") {
                 VStack(alignment: .leading, spacing: 6) {
-                    ProgressTrack(fraction: rows.isEmpty ? 0 : Double(filled) / Double(rows.count))
-                    Text(e.unset.isEmpty ? "Ready to save" : "\(e.unset.count) still to fill in")
+                    ProgressTrack(fraction: page.rows.isEmpty ? 0 : Double(page.filledCount) / Double(page.rows.count))
+                    Text(page.filledCaption)
                 }
             }
-            StatCard(title: "From portals", value: "\(e.captured.count) captured") {
-                Text(model.profiles.isEmpty ? "No portals set up" : "\(typed) typed by hand")
+            StatCard(title: "From portals", value: "\(sources.captured) captured") {
+                Text(model.profiles.isEmpty && sources.captured == 0 ? "No portals set up" : page.typedCaption)
             }
-            if let goal, !e.entered.isEmpty {
-                let f = Double(e.total) / Double(goal.cents)
-                StatCard(title: "\(year) goal after saving", trailing: Fmt.money(goal.cents, decimals: false),
+            if let goal, let title = page.goalTitle {
+                let f = Double(total) / Double(goal.cents)
+                StatCard(title: title, trailing: Fmt.money(goal.cents, decimals: false),
                          value: String(format: "%.1f%%", f * 100)) {
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressTrack(fraction: f)
-                        Text(goal.cents > e.total ? "\(Fmt.money(goal.cents - e.total, decimals: false)) to go" : "Goal reached")
+                        Text(goal.cents > total ? "\(Fmt.money(goal.cents - total, decimals: false)) to go" : "Goal reached")
                     }
                 }
             }
         }
     }
 
-    /// Another month starts from a clean slate, so unsaved balances for this one are saved or discarded first.
+    /// Another month shows its own balances, so unsaved ones for this month are saved or discarded first.
     private func switchMonth(_ e: EnterSession, _ m: String) {
         model.confirmLeaving([.enter]) { ok in if ok { e.load(m) } }
     }
@@ -120,9 +118,9 @@ struct EnterView: View {
 
     /// The same kind of table as the Ledger and Accounts pages, with the same column widths, so the three line up.
     /// It shows every row (the page scrolls, not the table); the total sits under it like the Ledger's.
-    private func table(_ e: EnterSession) -> some View {
+    private func table(_ e: EnterSession, _ page: EnterMonth) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Table(e.rows) {
+            Table(page.rows) {
                 TableColumn("Institution") { r in InstitutionPill(r.account.institution) }
                     .width(min: 80, ideal: 100)
                 TableColumn("Account") { r in
@@ -151,54 +149,56 @@ struct EnterView: View {
                 TableColumn("Balance") { r in
                     HStack {
                         Spacer(minLength: 0)
-                        MoneyField(text: Binding(get: { e.vals[r.id] ?? "" }, set: { e.setValue(r.id, $0) }),
+                        MoneyField(text: Binding(get: { e.page?.text(r) ?? "" }, set: { e.setValue(r.id, $0) }),
                                    label: "Balance for \(r.account.displayName)",
-                                   unset: !e.entered.contains(r.id), invalid: e.errors[r.id] != nil, width: 140)
-                            .help(e.errors[r.id] ?? "")
+                                   unset: page.needsBalance(r), width: 140)
                     }
                 }
                 .width(min: 130, ideal: 150)
                 TableColumn("Status") { r in
-                    if let err = e.errors[r.id] {
-                        Badge("Not a number", warn: true).help(err)
-                    } else if let c = e.captured[r.id] {
-                        if c.largeChange {
-                            Badge("Large change", warn: true)
-                                .help("Read from the portal: \(Fmt.money(c.parsedCents)). More than 20% different from the previous value")
-                        } else {
-                            Badge("Captured").help("Read from the portal: \(Fmt.money(c.parsedCents))")
-                        }
-                    }
+                    if let st = page.status(r) { Badge(st.text, warn: st.warn).help(st.help) }
                 }
                 .width(min: 80, ideal: 96)
             }
             .fitTableToRows(scrolls: false)
             HStack {
-                Text("Total (\(e.rows.count) accounts)").bold()
+                Text("Total (\(page.rows.count) accounts)").bold()
                 Spacer()
-                Text(Fmt.money(e.total)).bold().monospacedDigit()
+                Text(Fmt.money(page.listedCents)).bold().monospacedDigit()
             }
             .padding(.horizontal, 8)
         }
     }
 
-    /// The same bar as the Ledger's: what's still needed on the left, the button on the right.
-    private func footer(_ e: EnterSession) -> some View {
+    /// The same bar as the Ledger's: how the page stands on the left, the buttons on the right. A saved month is
+    /// corrected like the Ledger; one never saved has the single Save button.
+    private func footer(_ e: EnterSession, _ page: EnterMonth) -> some View {
         HStack(spacing: 12) {
-            if !e.unset.isEmpty {
-                Label("\(e.unset.count) account\(e.unset.count > 1 ? "s" : "") still need\(e.unset.count > 1 ? "" : "s") a balance. Type 0 for an empty account.",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.secondary)
+            if let f = page.footer {
+                switch f.kind {
+                case .problem:
+                    Label(f.text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad)
+                case .unsaved:
+                    Label(f.text, systemImage: "circle.fill").foregroundStyle(.secondary)
+                        .labelStyle(DotLabelStyle(color: Theme.warn))
+                case .missing:
+                    Label(f.text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.secondary)
+                case .saved:
+                    Label(f.text, systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
+                }
             }
             Spacer()
-            Button("\(e.data?.exists == true ? "Replace" : "Save") \(Fmt.monthLabel(e.month))") {
+            if page.isSaved {
+                Button("Revert") { e.load(e.month) }.disabled(!page.isDirty)
+            }
+            Button(page.isSaved ? "Save Changes" : "Save \(Fmt.monthLabel(e.month))") {
                 let m = e.month
                 if e.save() { model.showInLedger(m) }
             }
-            .buttonStyle(.borderedProminent).controlSize(.large)
+            .buttonStyle(.borderedProminent).controlSize(page.isSaved ? .regular : .large)
             .keyboardShortcut("s", modifiers: .command)
             .demoTarget("enter:save")
-            .disabled(!e.unset.isEmpty || e.rows.isEmpty || !e.busy.isEmpty)
+            .disabled(!e.canSave)
         }
         .font(.callout)
         .padding(.horizontal, 8)
@@ -279,7 +279,7 @@ struct CaptureCard: View {
 
     @ViewBuilder
     private func status(_ p: PortalProfile, active: Bool, res: Staging?) -> some View {
-        let portal = model.portal
+        let portal = model.portal, e = model.enter
         if active {
             HStack(spacing: 6) {
                 Circle().fill(portal.state == .signedIn ? Theme.good : Theme.warn).frame(width: 8, height: 8)
@@ -304,7 +304,7 @@ struct CaptureCard: View {
             }
         } else {
             HStack(spacing: 6) {
-                Text("Not captured").foregroundStyle(.secondary)
+                Text(e.page?.savedLine(reading: model.readableAccounts(p).map(\.id)) ?? "Not captured").foregroundStyle(.secondary)
                 if p.reader == .generic {
                     let missing = model.unreadableAccounts(p)
                     if !missing.isEmpty {

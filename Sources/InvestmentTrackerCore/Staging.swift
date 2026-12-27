@@ -4,6 +4,12 @@ import Foundation
 
 public let LARGE_CHANGE = 0.2
 
+/// True when a captured balance is far enough from the one before it to be worth checking.
+func isLargeChange(_ cents: Int64, from base: Int64?) -> Bool {
+    guard let base, base > 0 else { return false }
+    return Double(abs(cents - base)) / Double(base) > LARGE_CHANGE
+}
+
 public struct StagingRow: Identifiable, Sendable, Equatable {
     public var id: String { key }
     public let key: String
@@ -90,9 +96,7 @@ extension LedgerService {
             }
             if acct == nil { flags.append("unrecognized") }
             if p.owner == nil && acct == nil { flags.append("owner-needed") }
-            if let base = existing ?? cur?.priorCents, base > 0, Double(abs(p.cents - base)) / Double(base) > LARGE_CHANGE {
-                flags.append("large-change")
-            }
+            if isLargeChange(p.cents, from: existing ?? cur?.priorCents) { flags.append("large-change") }
             if p.cents == 0 { flags.append("zero") }
             return StagingRow(
                 key: p.key, accountId: acct?.id, name: acct?.displayName ?? p.name,

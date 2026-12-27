@@ -656,12 +656,13 @@ public final class LedgerService: @unchecked Sendable {
         }
     }
 
-    /// Saves a whole month at once: typed balances plus portal-captured ones, in one transaction.
+    /// Saves a month's typed balances and portal-captured ones in one transaction. A typed amount that replaces a
+    /// recorded one is an adjustment, as in the Ledger table.
     @discardableResult
     public func saveMonth(_ month: String, manual: [BalanceEntry] = [], captured: [CapturedEntry] = []) throws -> (month: String, saved: Int) {
         if manual.isEmpty && captured.isEmpty { throw LedgerError(400, "No balances to save.") }
         return try db.tx {
-            let m = manual.isEmpty ? 0 : try saveBalances(month, manual, source: "manual").saved
+            let m = manual.isEmpty ? 0 : try saveLedgerEdits(month, manual)
             var c = 0
             if !captured.isEmpty { let r = try commitScrape(month, captured); c = r.created + r.updated }
             return (try normMonth(month), m + c)
