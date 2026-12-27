@@ -76,10 +76,11 @@ extension AppModel {
             confirmingLeave = false
             let choice = r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (blocker == nil ? 0 : 1)
             switch choice {
+            // Save and Discard leave the box being edited first: closing it afterwards would put its amount back as unsaved.
             case 0: // Save
+                window?.makeFirstResponder(nil)
                 guard saveEdits(page) else { shownSection = page; done(false); return }
             case 1: // Discard Changes
-                // Leave the box being edited first: closing it after the discard would put its amount back as unsaved.
                 window?.makeFirstResponder(nil)
                 discardEdits(page)
             default: // Cancel

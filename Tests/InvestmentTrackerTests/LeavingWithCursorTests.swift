@@ -1,4 +1,4 @@
-// Discard Changes with the cursor still in a box: the discarded amount must not come back when the box closes.
+// Leaving a page with the cursor still in a box: a discarded or saved amount must not come back when the box closes.
 // These show the app's real window content, and pause between steps as a person does, because the fault is in how the
 // box, the page and the question interact and doesn't show when the steps are instant.
 // They use XCTest because they run the app's event loop, which a Swift Testing run doesn't survive.
@@ -9,7 +9,7 @@ import XCTest
 @testable import InvestmentTracker
 
 @MainActor
-final class DiscardWithCursorTests: XCTestCase {
+final class LeavingWithCursorTests: XCTestCase {
     enum Page {
         case enter, ledger, settings
         var item: SidebarItem { switch self { case .enter: .enter; case .ledger: .ledger; case .settings: .settings } }
@@ -28,6 +28,26 @@ final class DiscardWithCursorTests: XCTestCase {
             try await w.answer("Discard Changes")
             XCTAssertFalse(s.enter.hasUnsavedChanges)
             XCTAssertEqual(field.stringValue, "$10.00")
+        }
+    }
+
+    /// Saving on the way out: the saved amount must not come back as a pending edit, which a later save would write
+    /// over a newer balance. Repeated because the fault depended on timing.
+    func testSavingTheLedgerOnTheWayOut() throws {
+        for _ in 0..<4 {
+            try inWindow { s, w in
+                _ = try await w.typeInto(.ledger)
+                s.model.section = .enter
+                try await w.answer("Save")
+                XCTAssertEqual(try s.row("A").balanceCents, 9900)
+                XCTAssertEqual(s.model.pagesWithUnsavedEdits, [], "the saved amount came back")
+                s.type("A", "$150.00")
+                s.model.saveEnteredBalances()
+                await w.pause()
+                XCTAssertEqual(s.model.section, .ledger)
+                XCTAssertEqual(s.model.pagesWithUnsavedEdits, [])
+                XCTAssertEqual(try s.row("A").balanceCents, 15000)
+            }
         }
     }
 
