@@ -131,7 +131,7 @@ final class EnterBalancesSaveTests: XCTestCase {
 }
 
 /// The app's window content on its own new ledger in a temporary folder: three accounts, the middle one at an
-/// institution with a portal.
+/// institution with a portal. Its window is transparent and off every screen, so the tests can run while the Mac is in use.
 @MainActor
 final class TestApp {
     struct Missing: Error { let what: String }
@@ -144,10 +144,13 @@ final class TestApp {
     init() throws {
         // SwiftUI describes its buttons only once something like VoiceOver asks for it.
         NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 1000), styleMask: [.titled, .closable, .resizable],
+        NSApplication.shared.setActivationPolicy(.prohibited) // never takes over from the app in use
+        window = QuietWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 1000), styleMask: [.titled, .closable, .resizable],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
         // Never the real ledger: stop unless the app now looks in the temporary folder.
         setenv("INVESTMENT_TRACKER_DATA_DIR", dir.path, 1)
         guard LedgerLocation.ledgerFile.path.hasPrefix(dir.path) else { throw Missing(what: "the temporary ledger folder") }
@@ -173,7 +176,8 @@ final class TestApp {
     func showEnter() async {
         model.shownSection = .enter
         window.contentView = NSHostingView(rootView: ContentView().environment(model).background(WindowCloseGuard(model: model)))
-        window.orderFrontRegardless()
+        window.orderBack(nil)
+        window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
         await settle()
     }
 
@@ -265,5 +269,14 @@ final class TestApp {
         }
         button.performClick(nil)
         _ = try await wait(for: "the question to close") { window.attachedSheet == nil ? true : nil }
+    }
+}
+
+/// A window that can sit off every screen, and whose sheets are as invisible as it is.
+final class QuietWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+        sheet.alphaValue = 0
+        super.beginSheet(sheet, completionHandler: completionHandler)
     }
 }
