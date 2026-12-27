@@ -226,3 +226,16 @@ private func text(_ p: EnterMonth, _ id: String) -> String { p.text(p.rows.first
     #expect(p.rows.count == 2 && p.listedCents == 300000)
     #expect(p.totalCents == 305000) // the Ledger's total
 }
+
+// ----- the notice after a save -----
+
+@Test func saveNoticeSentences() throws {
+    let L = try savedPage().0
+    let data = try L.getMonth("2026-12")
+    #expect(saveNotice(data, changed: nil) == "Dec 2026 saved: 3 accounts, $3,050.00 total.")
+    #expect(saveNotice(data, changed: 1) == "Dec 2026 saved: 1 balance changed, $3,050.00 total.")
+    #expect(saveNotice(data, changed: 2) == "Dec 2026 saved: 2 balances changed, $3,050.00 total.")
+    let one = try ledger([rrsp])
+    try save(one, [rrsp: 100])
+    #expect(saveNotice(try one.getMonth("2026-12"), changed: nil) == "Dec 2026 saved: 1 account, $1.00 total.")
+}

@@ -135,13 +135,16 @@ final class EnterSession {
 
     // ----- save -----
 
-    /// Saves what differs from the ledger, typed and captured together. Returns true on success.
-    func save() -> Bool {
-        guard let model, let page, page.canSave else { return false }
+    struct Saved { let month: String; let isFirst: Bool; let changed: Int }
+
+    /// Saves what differs from the ledger, typed and captured together. Returns what was saved, or nil if it failed.
+    func save() -> Saved? {
+        guard let model, let page, page.canSave else { return nil }
         let m = month, new = page.entries
-        guard model.change({ try $0.saveMonth(m, manual: new.typed, captured: new.captured) }) else { return false }
+        var changed = 0
+        guard model.change({ changed = try $0.saveMonth(m, manual: new.typed, captured: new.captured).saved }) else { return nil }
         model.portal.stop()
         load(m) // shows the saved amounts; the captures are done with
-        return true
+        return Saved(month: m, isFirst: !page.isSaved, changed: changed)
     }
 }

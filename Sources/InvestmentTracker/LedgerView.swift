@@ -48,6 +48,8 @@ struct LedgerView: View {
                 monthSelector
             }
 
+            if let notice = model.saveNotice { SaveNotice(text: notice) }
+
             if let data, data.exists {
                 let plan = planLedgerEdits(rows: data.rows, drafts: drafts)
                 VStack(alignment: .leading, spacing: 0) {
@@ -111,10 +113,7 @@ struct LedgerView: View {
             get: { model.ledgerDrafts[month]?[r.id] ?? saved },
             set: { t in
                 justSaved = false
-                var d = model.ledgerDrafts[month] ?? [:]
-                // Back to the recorded amount (or still empty) is no edit.
-                if t == saved || Fmt.tidyMoneyInput(t) == saved { d[r.id] = nil } else { d[r.id] = t }
-                model.ledgerDrafts[month] = d.isEmpty ? nil : d
+                model.editLedger(r, t)
             })
     }
 
@@ -214,6 +213,26 @@ struct LedgerView: View {
             model.ledgerDrafts[month] = nil
             justSaved = true
         }
+    }
+}
+
+/// Confirms a save made on Enter balances, on screen and to VoiceOver.
+private struct SaveNotice: View {
+    let text: String
+
+    var body: some View {
+        Label { Text(text) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good) }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.good.opacity(0.12)))
+            .task {
+                // Said once the page change itself has been announced, which would otherwise cut it off.
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                var say = AttributedString(text)
+                say.accessibilitySpeechAnnouncementPriority = .high
+                AccessibilityNotification.Announcement(say).post()
+            }
     }
 }
 

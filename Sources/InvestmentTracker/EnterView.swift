@@ -192,8 +192,7 @@ struct EnterView: View {
                 Button("Revert") { e.load(e.month) }.disabled(!page.isDirty)
             }
             Button(page.isSaved ? "Save Changes" : "Save \(Fmt.monthLabel(e.month))") {
-                let m = e.month
-                if e.save() { model.showInLedger(m) }
+                model.saveEnteredBalances()
             }
             .buttonStyle(.borderedProminent).controlSize(page.isSaved ? .regular : .large)
             .keyboardShortcut("s", modifiers: .command)

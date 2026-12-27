@@ -7,7 +7,7 @@ extension AppTests {
     @Test func aSavedMonthIsNotBlankOnReturn() throws {
         let s = try Scratch()
         s.type("A", "$10.00"); s.type("B", "$20.00"); s.type("C", "$30.00")
-        #expect(s.enter.save())
+        #expect(s.enter.save() != nil)
         #expect(s.enter.unset.isEmpty)
         #expect(!s.enter.hasUnsavedChanges)
     }
@@ -18,7 +18,7 @@ extension AppTests {
         s.enter.load(s.month)
         s.type("A", "$11.00")
         #expect(s.enter.saveBlocker == nil) // so leaving the page offers Save
-        #expect(s.enter.save())
+        #expect(s.enter.save() != nil)
         #expect(try s.row("A").balanceCents == 1100)
         #expect(try s.row("A").adjusted)
         #expect(try s.row("A").originalCents == 1000)
@@ -74,7 +74,7 @@ extension AppTests {
         s.record(s.month, ["A": 10, "B": 20])
         s.type("A", "$12.00")
         #expect(s.enter.saveBlocker == nil && s.enter.canSave)
-        #expect(s.enter.save())
+        #expect(s.enter.save() != nil)
         #expect(try s.row("A").balanceCents == 1200 && s.row("C").balanceCents == nil)
     }
 
@@ -96,7 +96,7 @@ extension AppTests {
         #expect(!s.enter.hasUnsavedChanges)
         try s.capture(["11-111": "$11.00", "22-222": "$20.00"])
         #expect(s.enter.hasUnsavedChanges)
-        #expect(s.enter.save())
+        #expect(s.enter.save() != nil)
         #expect(try s.row("A").source == "scrape")
         #expect(s.history("B") == ["create"])
         #expect(s.enter.page?.captures.isEmpty == true && s.enter.results.isEmpty)

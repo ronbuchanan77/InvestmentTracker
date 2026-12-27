@@ -48,7 +48,7 @@ final class AppModel {
 
     /// The page showing. The app always opens on the dashboard. Change pages through `section`, which asks first
     /// when the page being left has unsaved edits.
-    var shownSection: SidebarItem? = .dashboard
+    var shownSection: SidebarItem? = .dashboard { didSet { if shownSection != .ledger { saveNotice = nil } } }
     /// Sidebar selection, so other views can jump to a page. Setting it leaves the current page only once any unsaved
     /// edits there are saved or discarded (see UnsavedChanges.swift); if the user cancels, the page stays.
     var section: SidebarItem? {
@@ -70,7 +70,10 @@ final class AppModel {
     /// The month the Ledger view shows, so other views can jump there.
     /// Bumped by Edit ▸ Find Account (⌘F) so the Accounts page focuses its search box.
     var findAccount = 0
-    var ledgerMonth: String = Fmt.currentMonth()
+    var ledgerMonth: String = Fmt.currentMonth() { didSet { if ledgerMonth != oldValue { saveNotice = nil } } }
+    /// What the save that opened the Ledger did, shown at its top until the user leaves the Ledger, changes its month
+    /// or edits a balance.
+    var saveNotice: String?
 
     var latest: SeriesPoint? { series.last }
 
@@ -230,6 +233,7 @@ final class AppModel {
         pendingBulkImport = nil
         var saved: Int?
         change { saved = try $0.commitBulkImport(plan) }
+        if saved != nil { saveNotice = nil } // its total may no longer be the table's
         return saved
     }
 
@@ -293,5 +297,12 @@ final class AppModel {
     func showInLedger(_ month: String) {
         ledgerMonth = month
         section = .ledger
+    }
+
+    /// Enter balances' Save button: saves, then opens the month in the Ledger.
+    func saveEnteredBalances() {
+        guard let s = enter.save() else { return }
+        showInLedger(s.month)
+        saveNotice = month(s.month).map { InvestmentTrackerCore.saveNotice($0, changed: s.isFirst ? nil : s.changed) }
     }
 }

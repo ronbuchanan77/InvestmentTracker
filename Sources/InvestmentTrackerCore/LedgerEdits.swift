@@ -37,6 +37,15 @@ public func planLedgerEdits(rows: [MonthRow], drafts: [String: String]) -> Ledge
     return plan
 }
 
+/// The sentence that confirms a save on Enter balances: how much was saved (`changed` balances, or nil for a month's
+/// first save) and the month's total, both counted the way the Ledger's table counts them.
+public func saveNotice(_ data: MonthData, changed: Int?) -> String {
+    let now = planLedgerEdits(rows: data.rows, drafts: [:])
+    let n = changed ?? now.recordedCount
+    let what = changed == nil ? "account\(n == 1 ? "" : "s")" : "balance\(n == 1 ? "" : "s") changed"
+    return "\(Fmt.monthLabel(data.month)) saved: \(n) \(what), \(Fmt.money(now.totalCents)) total."
+}
+
 extension LedgerService {
     /// Saves the Ledger table's edits for a month, all or nothing. A changed balance is an adjustment
     /// (its first value is kept as the original, REQ-19); a balance that was missing is entered as manual.

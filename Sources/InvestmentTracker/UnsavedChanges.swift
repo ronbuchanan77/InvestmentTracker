@@ -33,7 +33,7 @@ extension AppModel {
     /// Saves `page`. Returns false if that failed; the problem is then shown on the page or in the error alert.
     private func saveEdits(_ page: SidebarItem) -> Bool {
         switch page {
-        case .enter: return enter.save()
+        case .enter: return enter.save() != nil
         case .settings:
             if let error = saveSettings() { errorMessage = error; return false }
             return true
@@ -151,6 +151,16 @@ struct WindowCloseGuard: NSViewRepresentable {
 
 // The Ledger table's edits (#7), held per month in `ledgerDrafts` until saved.
 extension AppModel {
+    /// Holds what was typed into a cell of the Ledger's month.
+    func editLedger(_ r: MonthRow, _ text: String) {
+        let saved = r.balanceCents.map { Fmt.money($0) } ?? ""
+        var d = ledgerDrafts[ledgerMonth] ?? [:]
+        // Back to the recorded amount (or still empty) is no edit.
+        if text == saved || Fmt.tidyMoneyInput(text) == saved { d[r.id] = nil } else { d[r.id] = text }
+        ledgerDrafts[ledgerMonth] = d.isEmpty ? nil : d
+        if d[r.id] != nil { saveNotice = nil }
+    }
+
     /// Each edited month's save plan, oldest first.
     private func ledgerPlans() -> [(month: String, plan: LedgerEditPlan)] {
         ledgerDrafts.keys.sorted().compactMap { m in
