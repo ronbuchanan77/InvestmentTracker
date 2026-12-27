@@ -239,3 +239,33 @@ private func text(_ p: EnterMonth, _ id: String) -> String { p.text(p.rows.first
     try save(one, [rrsp: 100])
     #expect(saveNotice(try one.getMonth("2026-12"), changed: nil) == "Dec 2026 saved: 1 account, $1.00 total.")
 }
+
+// ----- accounts without a balance -----
+
+@Test func anUnfilledAccountSaysMissingInWords() throws {
+    let L = try ledger()
+    var p = try page(L)
+    func label(_ id: String) -> String { p.spokenLabel(p.rows.first { $0.id == id }!) }
+    #expect(p.rows.allSatisfy { p.status($0) == .init(text: "Missing", warn: true) })
+    #expect(label(cash) == "Balance for Cash for Investing, missing")
+    p.type(cash, "0")
+    #expect(status(p, cash) == nil)
+    #expect(label(cash) == "Balance for Cash for Investing")
+    p.type(cash, "") // cleared again
+    #expect(status(p, cash)?.text == "Missing" && label(cash).hasSuffix(", missing"))
+    // The same for an account without a balance in a saved month.
+    try save(L, [rrsp: 1])
+    p = try page(L)
+    #expect(status(p, cash)?.text == "Missing" && label(cash).hasSuffix(", missing"))
+    #expect(label(rrsp) == "Balance for Sun Life RRSP")
+    p.type(rrsp, "") // a cleared saved balance is an error, not missing
+    #expect(status(p, rrsp)?.text == "Not a number" && !label(rrsp).hasSuffix(", missing"))
+}
+
+@Test func clearingACapturedBoxOnANewMonthSaysMissing() throws {
+    var p = try page(ledger())
+    capture(&p, [cash: 500])
+    #expect(status(p, cash)?.text == "Captured")
+    p.type(cash, "")
+    #expect(status(p, cash)?.text == "Missing")
+}

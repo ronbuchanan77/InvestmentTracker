@@ -150,7 +150,7 @@ struct EnterView: View {
                     HStack {
                         Spacer(minLength: 0)
                         MoneyField(text: Binding(get: { e.page?.text(r) ?? "" }, set: { e.setValue(r.id, $0) }),
-                                   label: "Balance for \(r.account.displayName)",
+                                   label: page.spokenLabel(r),
                                    unset: page.needsBalance(r), width: 140)
                     }
                 }

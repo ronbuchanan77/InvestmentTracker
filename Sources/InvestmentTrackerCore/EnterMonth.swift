@@ -96,6 +96,7 @@ public struct EnterMonth: Equatable, Sendable {
         if plan.invalid.contains(r.id) {
             return Status(text: "Not a number", warn: true, help: "Enter a number like 12,345.67 (no negatives).")
         }
+        if needsBalance(r) { return Status(text: "Missing", warn: true) }
         let read = captures[r.id].map { "Read from the portal: \(Fmt.money($0.parsedCents))" }
         if let c = captures[r.id], isLargeChange(c.parsedCents, from: r.balanceCents ?? r.priorCents) {
             return Status(text: "Large change", warn: true, help: "\(read!). More than 20% different from the previous value")
@@ -105,7 +106,12 @@ public struct EnterMonth: Equatable, Sendable {
             return Status(text: "Edited", warn: true, help: (read.map { "\($0). " } ?? "") + "Not saved yet." + was)
         }
         if let read { return Status(text: "Captured", help: read) }
-        return isSaved && r.balanceCents != nil ? Status(text: "Saved") : nil
+        return isSaved ? Status(text: "Saved") : nil
+    }
+
+    /// What VoiceOver calls a box.
+    public func spokenLabel(_ r: MonthRow) -> String {
+        "Balance for \(r.account.displayName)" + (needsBalance(r) && !plan.invalid.contains(r.id) ? ", missing" : "")
     }
 
     // ----- the page -----
