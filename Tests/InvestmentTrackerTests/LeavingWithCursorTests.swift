@@ -105,6 +105,15 @@ final class LeavingWithCursorTests: XCTestCase {
 
     struct Missing: Error { let what: String }
 
+    /// Works as a real window, sheets included, but is never seen: transparent and far off screen.
+    private final class InvisibleWindow: NSWindow {
+        override func constrainFrameRect(_ r: NSRect, to screen: NSScreen?) -> NSRect { r }
+        override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+            sheet.alphaValue = 0
+            super.beginSheet(sheet, completionHandler: completionHandler)
+        }
+    }
+
     @MainActor final class Window {
         let model: AppModel
         let window: NSWindow
@@ -112,10 +121,13 @@ final class LeavingWithCursorTests: XCTestCase {
         init(_ model: AppModel) {
             _ = NSApplication.shared
             self.model = model
-            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 1000), styleMask: [.titled, .closable, .resizable],
+            NSApp.setActivationPolicy(.prohibited) // never takes the screen from whoever is using this Mac
+            window = InvisibleWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 1000), styleMask: [.titled, .closable, .resizable],
                               backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.animationBehavior = .none
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
         }
 
         func pause() async { try? await Task.sleep(for: .milliseconds(700)) }
@@ -124,7 +136,10 @@ final class LeavingWithCursorTests: XCTestCase {
         func typeInto(_ page: Page) async throws -> NSTextField {
             model.shownSection = page.item
             window.contentView = NSHostingView(rootView: ContentView().environment(model).background(WindowCloseGuard(model: model)))
-            window.orderFrontRegardless()
+            window.orderBack(nil)
+            window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+            // Without a window that is ordered in, the question would open on screen on its own.
+            guard window.isVisible else { throw Missing(what: "the window") }
             await pause()
             guard let field = views(SelectingTextField.self, in: window.contentView)
                 .first(where: { ($0.accessibilityLabel() ?? "").hasPrefix(page.box) }) else { throw Missing(what: page.box) }
