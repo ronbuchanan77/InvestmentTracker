@@ -15,6 +15,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/InvestmentTracker"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# The build number is the commit count; the About window shows it with the build date.
+BUILD="$(git rev-list --count HEAD)"
+plutil -replace CFBundleVersion -string "$BUILD" "$APP/Contents/Info.plist"
+plutil -replace BuildDate -string "$(LC_ALL=C date '+%-d %b %Y')" "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 if [[ -n "${DEVELOPER_ID_APP:-}" ]]; then
   codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APP" "$APP"

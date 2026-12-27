@@ -27,6 +27,9 @@ struct InvestmentTrackerApp: App {
         // system title bar (and its toolbar) is hidden; the traffic lights float over the sidebar's top corner.
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Investment Tracker") { AboutPanel.show() }
+            }
             CommandGroup(after: .newItem) {
                 Button("Enter Balances") { model.section = .enter }.keyboardShortcut("n", modifiers: .command)
                 Divider()
