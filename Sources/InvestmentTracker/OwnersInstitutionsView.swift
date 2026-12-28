@@ -7,12 +7,31 @@ import SwiftUI
 
 // ---------- owners ----------
 
+/// The owner being typed into the new-owner boxes. The setup assistant holds it too: Return and Continue depend on it.
+@Observable @MainActor
+final class OwnerDraft {
+    var name = ""
+    var fullName = ""
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
+    var hasName: Bool { !trimmedName.isEmpty }
+    /// Neither box has text.
+    var isEmpty: Bool { !hasName && fullName.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Adds the typed owner and empties the boxes. False if there's no name, or it couldn't be added.
+    @discardableResult
+    func add(to model: AppModel) -> Bool {
+        let n = trimmedName
+        guard !n.isEmpty, model.change({ try $0.createOwner(name: n, fullName: fullName) }) else { return false }
+        name = ""; fullName = ""
+        return true
+    }
+}
+
 struct OwnersEditor: View {
     @Environment(AppModel.self) private var model
     /// Inside a scroll view (the setup assistant): the table is exactly as tall as its rows instead of scrolling.
     var embedded = false
-    @State private var newName = ""
-    @State private var newFull = ""
+    @State var draft = OwnerDraft()
     @State private var deleting: Owner?
     @FocusState private var nameFocused: Bool
 
@@ -54,15 +73,15 @@ struct OwnersEditor: View {
                 .fitTableToRows(scrolls: !embedded)
             }
             HStack(spacing: 8) {
-                TextField("New owner's name", text: $newName, prompt: Text("Name, e.g. Alex"))
+                TextField("New owner's name", text: $draft.name, prompt: Text("Name, e.g. Alex"))
                     .textFieldStyle(.roundedBorder).frame(width: 180)
                     .focused($nameFocused)
                     .onSubmit(add)
-                TextField("Name on statements", text: $newFull, prompt: Text("Name on statements (optional)"))
+                TextField("Name on statements", text: $draft.fullName, prompt: Text("Name on statements (optional)"))
                     .textFieldStyle(.roundedBorder).frame(width: 240)
                     .onSubmit(add)
                 Button("Add Owner", action: add)
-                    .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(!draft.hasName)
             }
             Spacer(minLength: 0)
         }
@@ -79,11 +98,7 @@ struct OwnersEditor: View {
     }
 
     private func add() {
-        let n = newName.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty else { return }
-        if model.change({ try $0.createOwner(name: n, fullName: newFull) }) {
-            newName = ""; newFull = ""; nameFocused = true
-        }
+        if draft.add(to: model) { nameFocused = true }
     }
 }
 
