@@ -6,6 +6,9 @@ import SwiftUI
 /// A capture only fills the table; nothing is saved until Save, which records typed and captured balances together.
 struct EnterView: View {
     @Environment(AppModel.self) private var model
+    @FocusState private var saveFocused: Bool
+    /// The box Tab left for Save, for Shift-Tab to return to.
+    @State private var lastBox: NSView?
 
     var body: some View {
         let e = model.enter
@@ -162,7 +165,8 @@ struct EnterView: View {
                         Spacer(minLength: 0)
                         MoneyField(text: Binding(get: { e.page?.text(r) ?? "" }, set: { e.setValue(r.id, $0) }),
                                    label: page.spokenLabel(r),
-                                   unset: page.needsBalance(r), width: 140)
+                                   unset: page.needsBalance(r), width: 140,
+                                   pastLast: { lastBox = $0; saveFocused = e.canSave; return e.canSave })
                     }
                 }
                 .width(min: 130, ideal: 150)
@@ -209,6 +213,9 @@ struct EnterView: View {
             .keyboardShortcut("s", modifiers: .command)
             .demoTarget("enter:save")
             .disabled(!e.canSave)
+            .focusable()
+            .focused($saveFocused)
+            .saveButtonKeys(back: lastBox) { model.saveEnteredBalances() }
         }
         .font(.callout)
         .padding(.horizontal, 8)
