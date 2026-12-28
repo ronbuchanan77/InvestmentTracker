@@ -9,6 +9,7 @@ struct EnterView: View {
     @FocusState private var saveFocused: Bool
     /// The box Tab left for Save, for Shift-Tab to return to.
     @State private var lastBox: NSView?
+    @State private var layout = TableLayout()
 
     var body: some View {
         let e = model.enter
@@ -150,41 +151,50 @@ struct EnterView: View {
     private func table(_ e: EnterSession, _ page: EnterMonth) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Table(page.rows) {
-                TableColumn("Institution") { r in InstitutionPill(r.account.institution) }
-                    .width(min: 80, ideal: 100)
+                if !layout.foldsOwnerAndInstitution {
+                    TableColumn("Institution") { r in InstitutionPill(r.account.institution) }
+                        .width(min: 80, ideal: 100)
+                }
                 TableColumn("Account") { r in
-                    HStack(spacing: 4) {
-                        Text(r.account.displayName)
-                        if let l4 = r.account.last4, !r.account.displayName.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
+                    if layout.foldsOwnerAndInstitution {
+                        VStack(alignment: .leading, spacing: 3) {
+                            accountName(r.account)
+                            HStack(spacing: 6) {
+                                InstitutionPill(r.account.institution)
+                                ownerName(r.account.owner).font(.caption).lineLimit(1).fixedSize()
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    } else {
+                        accountName(r.account)
                     }
-                    .lineLimit(1)
                 }
                 .width(min: 150, ideal: 190)
-                TableColumn("Owner") { r in
-                    Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.ownerText(r.account.owner))
+                if !layout.foldsOwnerAndInstitution {
+                    TableColumn("Owner") { r in ownerName(r.account.owner) }
+                        .width(50)
                 }
-                .width(50)
-                TableColumn("Last month") { r in
-                    HStack(spacing: 6) {
-                        Spacer(minLength: 0)
-                        Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-                        Button { e.copyFromLast(r.id) } label: { Image(systemName: "arrow.right") }
-                            .buttonStyle(.borderless).disabled(r.priorCents == nil)
-                            .help("Copy last month's balance for this account")
-                            .accessibilityLabel("Copy last month's balance for \(page.spokenName(r))")
+                if layout.showsLastMonth {
+                    TableColumn("Last month") { r in
+                        HStack(spacing: 6) {
+                            Spacer(minLength: 0)
+                            Text(Fmt.money(r.priorCents)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                            copyButton(e, page, r)
+                        }
                     }
+                    .width(min: 120, ideal: 130)
                 }
-                .width(min: 120, ideal: 130)
                 TableColumn("Balance") { r in
                     HStack {
                         Spacer(minLength: 0)
+                        if !layout.showsLastMonth { copyButton(e, page, r) }
                         MoneyField(text: Binding(get: { e.page?.text(r) ?? "" }, set: { e.setValue(r.id, $0) }),
                                    label: page.spokenLabel(r), prompt: "Enter balance",
                                    invalid: page.isInvalid(r), width: 140,
                                     pastLast: { lastBox = $0; saveFocused = e.canSave; return e.canSave })
                     }
                 }
-                .width(min: 130, ideal: 150)
+                .width(min: layout.showsLastMonth ? 150 : 175, ideal: layout.showsLastMonth ? 150 : 175)
                 TableColumn("Status") { r in
                     if let st = page.status(r) {
                         if st.help.isEmpty {
@@ -195,7 +205,7 @@ struct EnterView: View {
                         }
                     }
                 }
-                .width(min: 80, ideal: 96)
+                .width(min: 96, ideal: 96)
             }
             .fitTableToRows(scrolls: false)
             HStack {
@@ -205,6 +215,26 @@ struct EnterView: View {
             }
             .padding(.horizontal, 8)
         }
+        .onGeometryChange(for: TableLayout.self) { .enter(width: $0.size.width) } action: { layout = $0 }
+    }
+
+    private func accountName(_ a: Account) -> some View {
+        HStack(spacing: 4) {
+            Text(a.displayName)
+            if let l4 = a.last4, !a.displayName.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
+        }
+        .lineLimit(1)
+    }
+
+    private func ownerName(_ owner: String) -> some View {
+        Text(owner).fontWeight(.semibold).foregroundStyle(Theme.ownerText(owner))
+    }
+
+    private func copyButton(_ e: EnterSession, _ page: EnterMonth, _ r: MonthRow) -> some View {
+        Button { e.copyFromLast(r.id) } label: { Image(systemName: "arrow.right") }
+            .buttonStyle(.borderless).disabled(r.priorCents == nil)
+            .help("Copy last month's balance for this account")
+            .accessibilityLabel("Copy last month's balance for \(page.spokenName(r))")
     }
 
     /// The same bar as the Ledger's: how the page stands on the left, the buttons on the right. A saved month is
