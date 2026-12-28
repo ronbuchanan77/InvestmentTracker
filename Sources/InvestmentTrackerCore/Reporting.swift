@@ -34,6 +34,9 @@ public enum ChartRange: Int, CaseIterable, Identifiable, Sendable {
     public func slice(_ s: [SeriesPoint]) -> [SeriesPoint] { rawValue == 0 ? s : Array(s.suffix(rawValue)) }
 }
 
+/// Whether there is enough history to draw the net worth and change charts.
+public func hasChartHistory(_ series: [SeriesPoint]) -> Bool { series.count >= 2 }
+
 /// One bar of the change waterfall.
 public struct ChangeStep: Identifiable, Hashable, Sendable {
     public var id: String { label }

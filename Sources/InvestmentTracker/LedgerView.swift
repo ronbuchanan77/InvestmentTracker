@@ -28,16 +28,7 @@ struct LedgerView: View {
         } message: { _ in
             Text("You can't undo this. A safety copy is saved first.")
         }
-        .confirmationDialog(
-            "Load balances from “\(model.pendingBulkImport?.file ?? "")”?",
-            isPresented: Binding(get: { model.pendingBulkImport != nil }, set: { if !$0 { model.pendingBulkImport = nil } }),
-            presenting: model.pendingBulkImport
-        ) { _ in
-            Button("Load Balances") { model.commitBulkImport() }
-        } message: { p in
-            let q = p.plan
-            Text("\(q.months.count) months: \(q.added) new, \(q.changed) replacing a different amount, \(q.unchanged) already the same. Replaced amounts are kept in each balance's history.")
-        }
+        .modifier(BulkImportConfirmation())
     }
 
     /// The shown month's unsaved edits, by account ID.
@@ -52,12 +43,7 @@ struct LedgerView: View {
                     Text(Fmt.monthLabel(model.ledgerMonth)).font(.system(size: 24, weight: .semibold)).tracking(-0.4)
                 }
                 Spacer()
-                Menu("Bulk Load", systemImage: "square.and.arrow.down.on.square") {
-                    Button("Export Empty CSV Template…") { model.exportBulkTemplate() }
-                    Button("Load Filled-in CSV…") { model.chooseBulkImportFile() }
-                }
-                .fixedSize()
-                .help("Fill in many past months at once from a spreadsheet")
+                BulkLoadMenu()
                 monthSelector
             }
 
@@ -287,5 +273,38 @@ struct HistoryView: View {
         .font(.callout)
         .padding(14)
         .frame(minWidth: 280, alignment: .leading)
+    }
+}
+
+/// The Bulk Load menu, on the Ledger and on the dashboard before there's a chart.
+struct BulkLoadMenu: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Menu("Bulk Load", systemImage: "square.and.arrow.down.on.square") {
+            Button("Export Empty CSV Template…") { model.exportBulkTemplate() }
+            Button("Load Filled-in CSV…") { model.chooseBulkImportFile() }
+        }
+        .fixedSize()
+        .help("Fill in many past months at once from a spreadsheet")
+    }
+}
+
+/// Asks before loading a checked CSV. Every page with a Bulk Load menu needs it.
+struct BulkImportConfirmation: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                "Load balances from “\(model.pendingBulkImport?.file ?? "")”?",
+                isPresented: Binding(get: { model.pendingBulkImport != nil }, set: { if !$0 { model.pendingBulkImport = nil } }),
+                presenting: model.pendingBulkImport
+            ) { _ in
+                Button("Load Balances") { model.commitBulkImport() }
+            } message: { p in
+                let q = p.plan
+                Text("\(q.months.count) months: \(q.added) new, \(q.changed) replacing a different amount, \(q.unchanged) already the same. Replaced amounts are kept in each balance's history.")
+            }
     }
 }

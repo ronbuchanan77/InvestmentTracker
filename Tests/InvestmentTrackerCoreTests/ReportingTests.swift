@@ -124,3 +124,9 @@ private func point(_ month: String, _ total: Int64, incomplete: Bool = false) ->
     #expect(Fmt.typedMoneyInput("500\n") == "$500")
     for text in ["", "$", ".", ".5", "1234."] { #expect(Fmt.moneyInputError(text) == nil) }
 }
+
+@Test func chartsNeedASecondMonth() {
+    #expect(!hasChartHistory([]))
+    #expect(!hasChartHistory([point("2026-11", 100)]))
+    #expect(hasChartHistory([point("2026-11", 100), point("2026-12", 100)]))
+}
