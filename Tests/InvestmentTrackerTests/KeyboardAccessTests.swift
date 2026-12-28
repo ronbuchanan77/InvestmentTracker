@@ -16,7 +16,7 @@ final class KeyboardAccessTests: XCTestCase {
             app.model.enter.setValue(app.ids[0], "$5.00")
             await app.showEnter()
             let before = NSApp.windows.filter(\.isVisible).count
-            let badge = try XCTUnwrap(self.elements(app.window.contentView).first { self.words($0).contains("Edited, First") },
+            let badge = try XCTUnwrap(self.elements(app.window.contentView).first { self.words($0).contains("Edited, First, Pat, Bank") },
                                       "no badge button: \(self.spoken(app.window.contentView))")
             XCTAssertEqual((badge as AnyObject).accessibilityPerformPress?(), true)
             await app.settle()
@@ -38,15 +38,86 @@ final class KeyboardAccessTests: XCTestCase {
         }
     }
 
-    func testEachAccountRowHasAReorderMenu() throws {
+    func testEachAccountRowHasAReorderHandle() throws {
         try inRunningApp { app in
             UserDefaults.standard.set("Accounts", forKey: "accountsTab")
             await app.show(.accounts)
             await app.settle(1)
             let spoken = self.spoken(app.window.contentView)
-            for name in ["First", "Middle", "Last"] {
-                XCTAssertTrue(spoken.contains("Reorder \(name)"), "no menu for \(name): \(spoken)")
+            for name in ["First, Pat, Bank", "Middle, Pat, Portal", "Last, Pat, Bank"] {
+                XCTAssertTrue(spoken.contains("Reorder \(name)"), "no handle for \(name): \(spoken)")
             }
+            // A menu would take the mouse-down that starts the row's drag.
+            XCTAssertTrue(app.views(NSPopUpButton.self, in: app.window.contentView).allSatisfy { !($0.pullsDown) })
+        }
+    }
+
+    func testEachAccountRowOffersMoveUpAndMoveDownAsActions() throws {
+        try inRunningApp { app in
+            UserDefaults.standard.set("Accounts", forKey: "accountsTab")
+            await app.show(.accounts)
+            await app.settle(1)
+            XCTAssertEqual(self.actions("First", in: app), ["Move Down"])
+            XCTAssertEqual(self.actions("Middle", in: app), ["Move Down", "Move Up"])
+            XCTAssertEqual(self.actions("Last", in: app), ["Move Up"])
+
+            try self.perform("Move Down", on: "First", in: app)
+            await app.settle(1)
+            XCTAssertEqual(app.model.accounts.map(\.name), ["Middle", "First", "Last"])
+            try self.perform("Move Up", on: "Last", in: app)
+            await app.settle(1)
+            XCTAssertEqual(app.model.accounts.map(\.name), ["Middle", "Last", "First"])
+        }
+    }
+
+    func testEachAccountRowsContextMenuHasMoveUpAndMoveDown() throws {
+        try inRunningApp { app in
+            UserDefaults.standard.set("Accounts", forKey: "accountsTab")
+            await app.show(.accounts)
+            await app.settle(1)
+            let table = try XCTUnwrap(app.views(NSTableView.self, in: app.window.contentView).first)
+            let offered = try (0..<table.numberOfRows).map { row in
+                let r = table.rect(ofRow: row)
+                let click = try XCTUnwrap(NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: table.convert(NSPoint(x: r.minX + 8, y: r.midY), to: nil),
+                    modifierFlags: [], timestamp: 0, windowNumber: app.window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: 1))
+                let menu = try XCTUnwrap(table.menu(for: click)) // built, not shown
+                menu.delegate?.menuNeedsUpdate?(menu)
+                menu.update()
+                return menu.items.filter(\.isEnabled).map(\.title)
+            }
+            XCTAssertEqual(offered, [["Move Down"], ["Move Up", "Move Down"], ["Move Up"]])
+        }
+    }
+
+    func testABlankMonthShowsNoZeroTotal() throws {
+        try inRunningApp { app in
+            await app.showEnter()
+            await app.settle(1)
+            let spoken = self.spoken(app.window.contentView)
+            XCTAssertTrue(spoken.contains { $0.contains("0 of 3 entered") || $0.contains("0 of 3") }, "no cards: \(spoken)")
+            XCTAssertFalse(spoken.contains("$0"), "\(spoken)")
+        }
+    }
+
+    /// The custom actions VoiceOver is offered on an account row's reorder handle.
+    private func customActions(_ account: String, in app: TestApp) -> [NSAccessibilityCustomAction] {
+        for o in elements(app.window.contentView) where words(o).contains(where: { $0.hasPrefix("Reorder \(account), Pat, ") }) {
+            let found = (o as AnyObject).accessibilityCustomActions?() ?? nil
+            if let found, !found.isEmpty { return found }
+        }
+        return []
+    }
+
+    private func actions(_ account: String, in app: TestApp) -> [String] { customActions(account, in: app).map(\.name).sorted() }
+
+    private func perform(_ name: String, on account: String, in app: TestApp) throws {
+        let action = try XCTUnwrap(customActions(account, in: app).first { $0.name == name }, "no \(name) on \(account)")
+        if let handler = action.handler {
+            XCTAssertTrue(handler())
+        } else {
+            _ = (action.target as? NSObject)?.perform(try XCTUnwrap(action.selector), with: action)
         }
     }
 

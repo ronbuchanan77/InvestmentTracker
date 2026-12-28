@@ -29,9 +29,9 @@ final class EnterSession {
     /// True when the page was filled from amounts kept earlier.
     private var wasRestored = false
     var showsRestoredNotice: Bool { wasRestored && hasUnsavedChanges }
-    /// What the user last chose to keep for later; leaving again with just that asks nothing.
-    private var keptForLater: (month: String, draft: MonthDraft)?
-    var isSetAsideForLater: Bool { isKeptOnDisk && keptForLater?.month == month && keptForLater?.draft == page?.unsaved }
+    /// What was last kept for later, or restored from disk, by month; leaving with just that asks nothing.
+    private var keptForLater: [String: MonthDraft] = [:]
+    var isSetAsideForLater: Bool { isKeptOnDisk && keptForLater[month] == page?.unsaved }
     /// True when any month has amounts kept on disk.
     var hasKeptDrafts: Bool { store?.isEmpty == false }
 
@@ -55,6 +55,7 @@ final class EnterSession {
         let kept = store?.draft(for: m)
         if let kept { page?.restore(kept) }
         wasRestored = kept != nil
+        if kept != nil { keptForLater[m] = page?.unsaved }
         keep()
     }
 
@@ -67,10 +68,10 @@ final class EnterSession {
     /// Drops every month's unsaved amounts, when the ledger they were typed against is replaced.
     func discardAll() {
         do { try store?.removeAll() } catch { model?.errorMessage = error.localizedDescription }
-        page = nil; wasRestored = false; keptForLater = nil
+        page = nil; wasRestored = false; keptForLater = [:]
     }
 
-    func keepForLater() { keptForLater = page?.unsaved.map { (month, $0) } }
+    func keepForLater() { keptForLater[month] = page?.unsaved }
 
     private func forget(_ m: String) {
         do { try store?.keep(nil, for: m) } catch { model?.errorMessage = error.localizedDescription }

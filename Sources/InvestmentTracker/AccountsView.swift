@@ -104,17 +104,31 @@ struct AccountsTable: View {
     private func spoken(_ a: Account) -> String { a.spokenName(among: model.accounts) }
 
     private var table: some View {
-        Table(of: Account.self) {
+        // Held here: an accessibility action runs outside the view, where the environment can't be read.
+        let model = self.model, shown = self.shown
+        func canMove(_ id: String, up: Bool) -> Bool { accountMove(id, up: up, shown: shown, all: model.accounts) != nil }
+        func move(_ id: String, up: Bool) {
+            guard let move = accountMove(id, up: up, shown: shown, all: model.accounts) else { return }
+            model.change { try $0.moveAccount(id, before: move.before) }
+        }
+        func moveButton(_ title: String, _ id: String, up: Bool) -> some View {
+            Button(title) { move(id, up: up) }.disabled(!canMove(id, up: up))
+        }
+        // VoiceOver is only offered the moves that can be made.
+        @ViewBuilder func moveActions(_ id: String) -> some View {
+            if canMove(id, up: true) { Button("Move Up") { move(id, up: true) } }
+            if canMove(id, up: false) { Button("Move Down") { move(id, up: false) } }
+        }
+        return Table(of: Account.self) {
+            // A plain image, so that a mouse-down starts the row's drag. Keyboard focus reaches it, the mouse doesn't.
             TableColumn("") { a in
-                Menu {
-                    moveButton("Move Up", a.id, up: true)
-                    moveButton("Move Down", a.id, up: false)
-                } label: {
-                    Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .help("Drag to reorder, or open for Move Up and Move Down")
-                .accessibilityLabel("Reorder \(a.displayName)")
+                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                    .help("Drag to reorder, or right-click for Move Up and Move Down")
+                    .focusable(interactions: .activate)
+                    .onKeyPress(.upArrow) { move(a.id, up: true); return .handled }
+                    .onKeyPress(.downArrow) { move(a.id, up: false); return .handled }
+                    .accessibilityLabel("Reorder \(spoken(a))")
+                    .accessibilityActions { moveActions(a.id) }
             }
             .width(24)
             if !layout.foldsOwnerAndInstitution {
@@ -126,7 +140,7 @@ struct AccountsTable: View {
             TableColumn("Account") { a in
                 if layout.foldsOwnerAndInstitution {
                     VStack(alignment: .leading, spacing: 3) {
-                        accountName(a)
+                        accountName(a).accessibilityActions { moveActions(a.id) }
                         HStack(spacing: 4) {
                             InstitutionPill(a.institution).opacity(a.active ? 1 : 0.55)
                             ownerPicker(a).controlSize(.small).fixedSize()
@@ -134,7 +148,7 @@ struct AccountsTable: View {
                     }
                     .padding(.vertical, 2)
                 } else {
-                    accountName(a)
+                    accountName(a).accessibilityActions { moveActions(a.id) }
                 }
             }
             .width(min: 140, ideal: layout.foldsOwnerAndInstitution ? 190 : 200)
@@ -142,6 +156,7 @@ struct AccountsTable: View {
                 CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(spoken(a))") { v in
                     model.change { try $0.updateAccount(a.id, AccountPatch(alias: v)) }
                 }
+                .environment(model) // a moved row's cell is rebuilt without the page's environment
             }
             .width(min: 90, ideal: layout.foldsOwnerAndInstitution ? 120 : 150)
             if !layout.foldsOwnerAndInstitution {
@@ -155,6 +170,7 @@ struct AccountsTable: View {
                     if t.isEmpty { return false } // an emptied bucket is ignored
                     return model.change { try $0.updateAccount(a.id, AccountPatch(taxBucket: t)) }
                 }
+                .environment(model)
             }
             .width(min: 110, ideal: layout.foldsOwnerAndInstitution ? 120 : 130)
             TableColumn("Active") { a in
@@ -171,7 +187,12 @@ struct AccountsTable: View {
             }
             .width(44)
         } rows: {
-            ForEach(shown) { a in TableRow(a).draggable(a.id) }
+            ForEach(shown) { a in
+                TableRow(a).draggable(a.id).contextMenu {
+                    moveButton("Move Up", a.id, up: true)
+                    moveButton("Move Down", a.id, up: false)
+                }
+            }
                 .dropDestination(for: String.self) { index, ids in drop(ids, at: index) }
         }
         .fitTableToRows()
@@ -193,15 +214,6 @@ struct AccountsTable: View {
             model.change { try $0.updateAccount(a.id, AccountPatch(ownerId: o)) }
         })) { ForEach(model.owners) { Text($0.name).tag($0.id) } }
         .labelsHidden()
-    }
-
-    /// Reordering without dragging.
-    private func moveButton(_ title: String, _ id: String, up: Bool) -> some View {
-        let move = accountMove(id, up: up, shown: shown, all: model.accounts)
-        return Button(title) {
-            if let move { model.change { try $0.moveAccount(id, before: move.before) } }
-        }
-        .disabled(move == nil)
     }
 
     /// A dragged account lands just above the row it was dropped on (or last, below every row).
