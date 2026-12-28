@@ -67,7 +67,8 @@ struct AccountsView: View {
 // ---------- accounts ----------
 
 /// The accounts table. Owners, tax buckets, aliases, order and the active flag change in place; everything else in
-/// the Edit sheet. Accounts are never deleted (their history would change); an old one is made inactive instead.
+/// the Edit sheet. Only an account with no balances can be deleted (history would change); an old one is made
+/// inactive instead.
 struct AccountsTable: View {
     @Environment(AppModel.self) private var model
     let query: String
@@ -88,7 +89,7 @@ struct AccountsTable: View {
             EmptyAccounts(editing: $editing)
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Aliases, owners, tax buckets, order and the active flag change right here; use Edit for the rest. Accounts with history can't be deleted: turn off Active instead.")
+                Text("Aliases, owners, tax buckets, order and the active flag change right here; use Edit for the rest, or to delete an account with no balances. Accounts with history can't be deleted: turn off Active instead.")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 table.padding(12).cardBackground()
                 Spacer(minLength: 0)
@@ -274,6 +275,7 @@ struct AccountEditorSheet: View {
     @State private var match = ""
     @State private var error: String?
     @State private var loaded = false
+    @State private var confirmingDelete = false
 
     private var account: Account? {
         if case .edit(let id) = target { return model.accounts.first { $0.id == id } }
@@ -319,6 +321,9 @@ struct AccountEditorSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
+                if let a = account, model.hasNoBalances(a.id) {
+                    Button("Delete…", role: .destructive) { confirmingDelete = true }
+                }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(account == nil ? "Add Account" : "Save", action: save).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
@@ -330,6 +335,14 @@ struct AccountEditorSheet: View {
         .padding(20)
         .frame(width: 480)
         .onAppear(perform: load)
+        .confirmationDialog("Delete \(account?.displayName ?? "")?", isPresented: $confirmingDelete) {
+            Button("Delete Account", role: .destructive) {
+                guard let a = account else { return }
+                if let err = model.deleteAccount(a.id) { error = err } else { dismiss() }
+            }
+        } message: {
+            Text("It has no balances recorded. You can't undo this.")
+        }
         .onChange(of: [name, match, bucket]) { error = nil }
         .onChange(of: DemoTour.shared.fill) {
             let f = DemoTour.shared.fill

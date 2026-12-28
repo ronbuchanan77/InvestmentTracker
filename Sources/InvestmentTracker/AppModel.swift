@@ -203,6 +203,30 @@ final class AppModel {
     func month(_ m: String) -> MonthData? { attempt { try $0.getMonth(m) } }
     func audit(_ m: String, _ accountId: String) -> [AuditEntry] { attempt { try $0.getAudit(m, accountId) } ?? [] }
 
+    // ----- deleting what was entered by mistake -----
+
+    /// Deletes a month's balances, after a safety copy. Unsaved Ledger amounts for that month go with it.
+    func deleteMonth(_ month: String) {
+        guard change({ _ = try Backup.deleteMonth(month, from: $0, backupsDir: LedgerLocation.backupsDir) }) else { return }
+        ledgerDrafts[month] = nil
+        saveNotice = nil
+    }
+
+    /// True when an account has no balance in any month, so it can be deleted.
+    func hasNoBalances(_ accountId: String) -> Bool {
+        !series.contains { $0.accounts.contains { $0.id == accountId } }
+    }
+
+    /// Deletes an account that has no balances, and anything typed for it in the Ledger. Returns the error's text.
+    func deleteAccount(_ id: String) -> String? {
+        if let error = tryChange({ try $0.deleteAccount(id) }) { return error }
+        ledgerDrafts = ledgerDrafts.compactMapValues { month in
+            let rest = month.filter { $0.key != id }
+            return rest.isEmpty ? nil : rest
+        }
+        return nil
+    }
+
     // ----- bulk load of past balances (#19) -----
 
     /// A checked CSV waiting for the user to confirm loading it.
