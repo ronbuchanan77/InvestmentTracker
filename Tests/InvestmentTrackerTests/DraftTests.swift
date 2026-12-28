@@ -19,7 +19,7 @@ extension AppTests {
         s.type("A", "$10.00"); s.type("B", "$20.00")
         let reopened = try restarted()
         let page = try #require(reopened.enter.page)
-        #expect(page.rows.map(page.text) == ["$10.00", "$20.00", "$0.00"])
+        #expect(page.rows.map(page.text) == ["$10.00", "$20.00", ""])
         #expect(reopened.enter.hasUnsavedChanges)
     }
 
@@ -40,10 +40,10 @@ extension AppTests {
         s.type("B", "$20.00")
         s.enter.load(s.month)
         var page = try #require(s.enter.page)
-        #expect(page.rows.map(page.text) == ["$10.00", "$0.00", "$0.00"])
+        #expect(page.rows.map(page.text) == ["$10.00", "", ""])
         s.enter.load(earlier)
         page = try #require(s.enter.page)
-        #expect(page.rows.map(page.text) == ["$0.00", "$20.00", "$0.00"])
+        #expect(page.rows.map(page.text) == ["", "$20.00", ""])
     }
 
     @Test func capturedAmountsComeBackAsCaptured() throws {
