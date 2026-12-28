@@ -3,7 +3,8 @@ import InvestmentTrackerCore
 import Observation
 
 /// The Enter balances page's working state. Lives on AppModel so typing and captures survive switching pages,
-/// and so an automatic capture lands even if the page isn't showing. Nothing is saved until save().
+/// and so an automatic capture lands even if the page isn't showing. Nothing is saved until save();
+/// unsaved amounts are also kept on disk, month by month, so quitting doesn't lose them.
 @MainActor @Observable
 final class EnterSession {
     struct LastCapture { let payload: PagePayload; let parsed: ParseResult }
@@ -21,6 +22,19 @@ final class EnterSession {
     var busy = ""
     var reg: [String: (name: String, owner: String)] = [:] // staging key → registration form
 
+    /// Where unsaved amounts are kept. Set when the ledger opens.
+    @ObservationIgnored var store: DraftStore?
+    /// True when the file holds what the page holds, so leaving loses nothing.
+    private(set) var isKeptOnDisk = false
+    /// True when the page was filled from amounts kept earlier.
+    private var wasRestored = false
+    var showsRestoredNotice: Bool { wasRestored && hasUnsavedChanges }
+    /// What the user last chose to keep for later; leaving again with just that asks nothing.
+    private var keptForLater: (month: String, draft: MonthDraft)?
+    var isSetAsideForLater: Bool { isKeptOnDisk && keptForLater?.month == month && keptForLater?.draft == page?.unsaved }
+    /// True when any month has amounts kept on disk.
+    var hasKeptDrafts: Bool { store?.isEmpty == false }
+
     var rows: [MonthRow] { page?.rows ?? [] }
     var unset: [MonthRow] { page?.unfilled ?? [] }
 
@@ -31,13 +45,42 @@ final class EnterSession {
     var saveBlocker: String? { busy.isEmpty ? page?.saveBlocker : "A capture is still being read." }
     var canSave: Bool { busy.isEmpty && page?.canSave == true }
 
-    /// Shows a month as it is recorded, dropping anything unsaved and this session's captures.
+    /// Shows a month as it is recorded, with any amounts kept for it, and drops this session's captures.
     /// Future months are never entered: asking for one lands on the current month.
     func load(_ requested: String) {
         let m = min(requested, Fmt.currentMonth())
         month = m
         page = model?.month(m).map(EnterMonth.init)
         results = [:]; reg = [:]
+        let kept = store?.draft(for: m)
+        if let kept { page?.restore(kept) }
+        wasRestored = kept != nil
+        keep()
+    }
+
+    /// Back to the recorded balances: what was typed or captured for this month is dropped, here and on disk.
+    func discard() {
+        forget(month)
+        load(month)
+    }
+
+    /// Drops every month's unsaved amounts, when the ledger they were typed against is replaced.
+    func discardAll() {
+        do { try store?.removeAll() } catch { model?.errorMessage = error.localizedDescription }
+        page = nil; wasRestored = false; keptForLater = nil
+    }
+
+    func keepForLater() { keptForLater = page?.unsaved.map { (month, $0) } }
+
+    private func forget(_ m: String) {
+        do { try store?.keep(nil, for: m) } catch { model?.errorMessage = error.localizedDescription }
+    }
+
+    /// Writes the page's unsaved amounts to disk. If that fails, leaving the page asks as if nothing were kept.
+    private func keep() {
+        guard let store, let page else { isKeptOnDisk = false; return }
+        if page.unsaved == nil { wasRestored = false } // nothing restored is left to speak of
+        isKeptOnDisk = (try? store.keep(page.unsaved, for: page.month)) != nil
     }
 
     func loadIfNeeded() { if page == nil { load(month) } }
@@ -46,14 +89,15 @@ final class EnterSession {
     func refresh() {
         guard page != nil, let now = model?.month(month) else { return }
         page?.rebase(on: now)
+        keep()
     }
 
-    func setValue(_ id: String, _ v: String) { page?.type(id, v) }
+    func setValue(_ id: String, _ v: String) { page?.type(id, v); keep() }
 
     /// Copies one account's last-month balance into this month.
     func copyFromLast(_ id: String) {
         guard let p = rows.first(where: { $0.id == id })?.priorCents else { return }
-        page?.type(id, Fmt.money(p))
+        setValue(id, Fmt.money(p))
     }
 
     // ----- captures -----
@@ -72,6 +116,7 @@ final class EnterSession {
         guard let c = lastCaptures[profile.id],
               let st = model?.attempt({ try $0.evaluate(month, c.parsed, institutionId: profile.institutionId, owner: profile.owner) }) else { return }
         page?.capture(st, profile: profile.id, keepingTyped: again)
+        keep()
         results[profile.id] = st
     }
 
@@ -150,6 +195,7 @@ final class EnterSession {
         case .writtenNotReloaded(let error): model.errorMessage = error.localizedDescription // but it is saved
         }
         model.portal.stop()
+        forget(m)
         load(m) // shows the saved amounts; the captures are done with
         return Saved(month: m, isFirst: !page.isSaved, changed: changed)
     }

@@ -12,6 +12,7 @@ struct EnterView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
                 header(e)
+                if e.showsRestoredNotice { restoredNotice(e) }
                 if let page = e.page { summary(page) }
                 if let f = e.failure { failureBanner(f) }
                 CaptureCard()
@@ -97,6 +98,16 @@ struct EnterView: View {
     /// Another month shows its own balances, so unsaved ones for this month are saved or discarded first.
     private func switchMonth(_ e: EnterSession, _ m: String) {
         model.confirmLeaving([.enter]) { ok in if ok { e.load(m) } }
+    }
+
+    private func restoredNotice(_ e: EnterSession) -> some View {
+        HStack {
+            Label("Restored your unsaved \(Fmt.monthLabel(e.month)) amounts", systemImage: "arrow.counterclockwise")
+            Spacer()
+            Button("Clear") { model.revertEnteredBalances() }
+        }
+        .font(.callout).padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.warnSoft))
     }
 
     private func failureBanner(_ f: EnterSession.Failure) -> some View {

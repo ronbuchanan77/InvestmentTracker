@@ -21,6 +21,8 @@ public enum LedgerLocation {
     /// The app's ledger. Version 2 (issue #2) starts a new file; the first version's `ledger.db` beside it is left
     /// exactly as it was, so going back to that version finds its data.
     public static var ledgerFile: URL { appSupportDir.appendingPathComponent("ledger-v2.db") }
+    /// Amounts typed or captured but not yet saved (see DraftStore).
+    public static var draftsFile: URL { appSupportDir.appendingPathComponent("enter-drafts.json") }
     /// The first version's ledger. Never opened or written by this version.
     public static var version1LedgerFile: URL { appSupportDir.appendingPathComponent("ledger.db") }
     /// Safety copies made before restores. Separate from the first version's `backups` folder, whose files can't

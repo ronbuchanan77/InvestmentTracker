@@ -5,7 +5,7 @@ import Foundation
 
 public struct EnterMonth: Equatable, Sendable {
     /// What a portal showed for an account since the last save.
-    public struct Capture: Equatable, Sendable {
+    public struct Capture: Codable, Equatable, Sendable {
         public let parsedCents: Int64
         /// The portal sign-in it came from.
         public let profile: String
@@ -70,6 +70,21 @@ public struct EnterMonth: Equatable, Sendable {
             return captures[id]?.parsedCents == was
         }
         data = new
+        replan()
+    }
+
+    /// What would be lost on quitting: the boxes that differ from the ledger, or nil if none does.
+    public var unsaved: MonthDraft? {
+        let ids = plan.invalid.union(plan.changes.map(\.accountId))
+        guard !ids.isEmpty else { return nil }
+        return MonthDraft(amounts: drafts.filter { ids.contains($0.key) }, captures: captures.filter { ids.contains($0.key) })
+    }
+
+    /// Puts kept amounts back into their boxes. Those for accounts the page no longer lists are left out.
+    public mutating func restore(_ kept: MonthDraft) {
+        let listed = Set(rows.map(\.id))
+        drafts.merge(kept.amounts.filter { listed.contains($0.key) }) { _, new in new }
+        captures.merge(kept.captures.filter { listed.contains($0.key) }) { _, new in new }
         replan()
     }
 

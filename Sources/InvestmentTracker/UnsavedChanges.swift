@@ -5,7 +5,12 @@ import SwiftUI
 // One guard for every page with a Save button. Leaving such a page with unsaved edits (another page, another month on
 // Enter balances, closing the window, quitting) first asks Save / Discard Changes / Cancel. Views only change pages
 // through `AppModel.section`, which goes through here; pure view state (dashboard tabs, filters, the ledger month)
-// never asks. To add a page: say how to tell, save and discard its edits in the three switches below.
+// never asks. A half-entered month on Enter balances can also be kept for later, as its amounts are on disk.
+// To add a page: say how to tell, save and discard its edits in the three switches below.
+
+private enum LeaveChoice: String {
+    case save = "Save", keep = "Keep for Later", discard = "Discard Changes", cancel = "Cancel"
+}
 
 extension AppModel {
     /// True when `page` has edits that Save would write.
@@ -19,6 +24,13 @@ extension AppModel {
     }
 
     var pagesWithUnsavedEdits: [SidebarItem] { SidebarItem.allCases.filter(hasUnsavedEdits) }
+
+    /// True when leaving `page` needs an answer: it has edits the user hasn't already chosen to keep for later.
+    private func needsAnswer(_ page: SidebarItem) -> Bool {
+        hasUnsavedEdits(page) && !(page == .enter && enter.isSetAsideForLater)
+    }
+
+    var pagesToAskAbout: [SidebarItem] { SidebarItem.allCases.filter(needsAnswer) }
 
     /// Why `page` can't be saved as it stands, or nil if Save can be tried.
     private func saveBlocker(_ page: SidebarItem) -> String? {
@@ -44,7 +56,7 @@ extension AppModel {
 
     private func discardEdits(_ page: SidebarItem) {
         switch page {
-        case .enter: enter.load(enter.month)
+        case .enter: enter.discard()
         case .settings: settingsDraft = nil
         case .ledger: ledgerDrafts = [:]
         default: break
@@ -54,7 +66,7 @@ extension AppModel {
     /// Before leaving `pages`, asks about each one with unsaved edits in turn. Calls `done(true)` once every one is
     /// saved or discarded, or `done(false)` if the user cancelled or a save failed (the failed page is then shown).
     func confirmLeaving(_ pages: [SidebarItem], done: @escaping (Bool) -> Void) {
-        guard let i = pages.firstIndex(where: hasUnsavedEdits) else { done(true); return }
+        guard let i = pages.firstIndex(where: needsAnswer) else { done(true); return }
         guard !confirmingLeave else { done(false); return }
         let page = pages[i], rest = Array(pages[(i + 1)...])
         let blocker = saveBlocker(page)
@@ -65,25 +77,35 @@ extension AppModel {
         case .ledger: "Save your Ledger changes for \(ledgerDrafts.keys.sorted().map(Fmt.monthLabel).joined(separator: ", "))?"
         default: "Save your changes to \(page.rawValue)?"
         }
-        alert.informativeText = blocker.map { "\($0) Discard the changes, or cancel to keep editing." }
-            ?? "Your changes will be lost if you don't save them."
-        if blocker == nil { alert.addButton(withTitle: "Save") }
-        alert.addButton(withTitle: "Discard Changes")
-        alert.addButton(withTitle: "Cancel")
-        if blocker != nil { alert.buttons[0].hasDestructiveAction = true }
+        // A month that can't be saved yet would otherwise have to be thrown away in order to leave.
+        let canKeep = page == .enter && blocker != nil && enter.isKeptOnDisk
+        alert.informativeText = blocker.map {
+            canKeep ? "\($0) Keep what you've entered for later, discard it, or cancel to keep editing."
+                : "\($0) Discard the changes, or cancel to keep editing."
+        } ?? "Your changes will be lost if you don't save them."
+        let choices: [LeaveChoice] = blocker == nil ? [.save, .discard, .cancel]
+            : canKeep ? [.keep, .discard, .cancel] : [.discard, .cancel]
+        for c in choices {
+            let button = alert.addButton(withTitle: c.rawValue)
+            button.hasDestructiveAction = c == .discard && blocker != nil
+        }
 
         let respond = { [self] (r: NSApplication.ModalResponse) in
             confirmingLeave = false
-            let choice = r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (blocker == nil ? 0 : 1)
-            switch choice {
-            // Save and Discard leave the box being edited first: closing it afterwards would put its amount back as unsaved.
-            case 0: // Save
+            let i = r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            // Every answer but Cancel leaves the box being edited first: closing it afterwards would put its amount
+            // back as unsaved.
+            switch choices.indices.contains(i) ? choices[i] : .cancel {
+            case .save:
                 window?.makeFirstResponder(nil)
                 guard saveEdits(page) else { shownSection = page; done(false); return }
-            case 1: // Discard Changes
+            case .keep:
+                window?.makeFirstResponder(nil)
+                enter.keepForLater()
+            case .discard:
                 window?.makeFirstResponder(nil)
                 discardEdits(page)
-            default: // Cancel
+            case .cancel:
                 done(false); return
             }
             confirmLeaving(rest, done: done)
@@ -145,7 +167,7 @@ struct WindowCloseGuard: NSViewRepresentable {
         @MainActor
         func windowShouldClose(_ sender: NSWindow) -> Bool {
             guard model.commitFields() else { return false }
-            let pages = model.pagesWithUnsavedEdits
+            let pages = model.pagesToAskAbout
             guard !pages.isEmpty else { return inner?.windowShouldClose?(sender) ?? true }
             model.confirmLeaving(pages) { ok in if ok { sender.performClose(nil) } }
             return false
