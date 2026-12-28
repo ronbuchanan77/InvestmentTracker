@@ -35,7 +35,8 @@ Settings ▸ Pages ▸ Build and deployment ▸ Source: **GitHub Actions**. Do t
 Pages run fails (re-run it afterwards). The page will be at https://ronbuchanan77.github.io/InvestmentTracker/.
 
 ## Each release
-1. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`, and merge to `main`.
+1. Bump `CFBundleShortVersionString` in `Resources/Info.plist`, and merge to `main`. The build script stamps the build
+   number and date.
 2. Optional dry run: Actions ▸ Release ▸ Run workflow. It signs and notarises but publishes nothing; download the DMG
    from the run's artifacts and try it. Do this before the first release.
 3. Tag and push. The tag must be `v` followed by the version in Info.plist.
