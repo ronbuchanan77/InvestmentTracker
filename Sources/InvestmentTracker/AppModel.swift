@@ -87,6 +87,9 @@ final class AppModel {
 
     var latest: SeriesPoint? { series.last }
 
+    /// The institution editor opened over whatever page is showing, by the portal window's "Edit Address".
+    var editingPortalAddress: InstitutionEditorSheet.Target?
+
     /// Portal capture browser and the Enter balances page's working state.
     let portal = Portal()
     let enter = EnterSession()
@@ -96,6 +99,11 @@ final class AppModel {
         portal.parse = { [unowned self] inst, payload in self.parse(inst, payload) }
         portal.onStable = { [unowned self] profile, payload, parsed in
             self.enter.receive(profile, payload, parsed)
+        }
+        // No change of page: that would ask to save or discard balances already typed or read.
+        portal.onEditAddress = { [unowned self] id in
+            editingPortalAddress = .edit(id)
+            window?.makeKeyAndOrderFront(nil)
         }
         if LedgerLocation.isDemo { portal.demoPage = { [unowned self] url in DemoPortal.page(url, self) } }
     }

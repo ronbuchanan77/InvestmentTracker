@@ -5,6 +5,7 @@
 import AppKit
 import InvestmentTrackerCore
 import Observation
+import SwiftUI
 import WebKit
 
 /// One portal tile on Enter balances: an institution's portal, opened with one of its sign-ins (or with none, when
@@ -55,20 +56,38 @@ final class Portal: NSObject {
     private(set) var detected: PortalReader?
     private(set) var log: [String] = []
 
+    // What the window's bar and failure message show.
+    struct Failure: Equatable {
+        let url: URL
+        /// The page never arrived, so whatever was showing before it is still there.
+        let beforeLoading: Bool
+    }
+    private(set) var host = ""
+    private(set) var security = PortalPage.Security.unknown
+    private(set) var isLoading = false
+    private(set) var failure: Failure?
+    private(set) var backAction = PortalPage.Back.none
+
     /// Parses a payload for an institution (set by AppModel, which knows the capture settings).
     @ObservationIgnored var parse: ((PortalProfile, PagePayload) -> ParseResult)?
     /// Called when the watcher has seen the same balances twice in a row. The window closes afterwards.
     @ObservationIgnored var onStable: ((PortalProfile, PagePayload, ParseResult) -> Void)?
+    /// "Edit Address" on the failure message, with the institution's ID. The portal window is already closed.
+    @ObservationIgnored var onEditAddress: ((Int64) -> Void)?
     /// Demo mode: the made-up portal pages (DemoPortal), served in place of the demo's `.example` addresses.
     @ObservationIgnored var demoPage: (@MainActor (URL) -> String)?
     /// How often the watcher reads the page. The recorded demo tour shortens it.
     @ObservationIgnored var watchInterval: Duration = .milliseconds(1500)
     /// Where the portal window opens; nil centers it. The recorded demo tour puts it over the main window.
     @ObservationIgnored var windowFrame: NSRect?
+    /// Makes the portal window. Tests give one that stays out of sight.
+    @ObservationIgnored var makeWindow: (NSRect, NSWindow.StyleMask) -> NSWindow = {
+        NSWindow(contentRect: $0, styleMask: $1, backing: .buffered, defer: false)
+    }
 
     @ObservationIgnored private var window: NSWindow?
     @ObservationIgnored private var webView: WKWebView?
-    @ObservationIgnored private var urlObservation: NSKeyValueObservation?
+    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var frames: [String: (payload: PagePayload, isMain: Bool, at: Date)] = [:]
     @ObservationIgnored private var watchTask: Task<Void, Never>?
     @ObservationIgnored private var session = UUID()
@@ -106,16 +125,21 @@ final class Portal: NSObject {
         wv.navigationDelegate = self
         wv.uiDelegate = self
         wv.allowsBackForwardNavigationGestures = true
-        urlObservation = wv.observe(\.url, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor in self?.updateState() }
-        }
+        let changed: @Sendable () -> Void = { [weak self] in Task { @MainActor in self?.updateState() } }
+        observations = [
+            wv.observe(\.url) { _, _ in changed() },
+            wv.observe(\.isLoading) { _, _ in changed() },
+            wv.observe(\.canGoBack) { _, _ in changed() },
+            wv.observe(\.hasOnlySecureContent) { _, _ in changed() },
+        ]
         webView = wv
 
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1150, height: 820),
-                         styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        let w = makeWindow(NSRect(x: 0, y: 0, width: 1150, height: 820), [.titled, .closable, .resizable, .miniaturizable])
         w.title = "\(p.label) — sign in here; balances are read automatically"
         w.isReleasedWhenClosed = false
-        w.contentView = wv
+        let content = NSHostingView(rootView: PortalWindowView(portal: self, webView: wv))
+        content.sizingOptions = [] // the window keeps its own size
+        w.contentView = content
         w.delegate = self
         if let windowFrame { w.setFrame(windowFrame, display: false) } else { w.center() }
         w.makeKeyAndOrderFront(nil)
@@ -123,6 +147,7 @@ final class Portal: NSObject {
 
         note("opening \(p.url.host() ?? "portal")")
         wv.load(URLRequest(url: url))
+        updateBar()
         startWatcher()
     }
 
@@ -132,7 +157,7 @@ final class Portal: NSObject {
     /// Closes the window and forgets everything read from it.
     func stop() {
         watchTask?.cancel(); watchTask = nil
-        urlObservation = nil
+        observations = []
         webView?.configuration.userContentController.removeAllScriptMessageHandlers()
         webView?.stopLoading()
         webView = nil
@@ -142,9 +167,60 @@ final class Portal: NSObject {
         state = .idle
         detected = nil
         frames = [:]
+        host = ""
+        security = .unknown
+        isLoading = false
+        failure = nil
+        backAction = .none
+    }
+
+    // ----- the window's bar -----
+
+    /// Back to the previous page; from a link that didn't load, back to the page it was on.
+    func goBack() {
+        switch backAction {
+        case .history: failure = nil; webView?.goBack()
+        case .hideFailure: failure = nil; updateBar()
+        case .none: break
+        }
+    }
+
+    /// Reload, and "Try Again" on the failure message. A page that failed has to be asked for by its address.
+    func reload() {
+        guard let webView else { return }
+        if let failed = failure { failure = nil; webView.load(URLRequest(url: failed.url)) } else { webView.reload() }
+    }
+
+    func editAddress() {
+        guard let id = profile?.institutionId else { return }
+        stop()
+        onEditAddress?(id)
+    }
+
+    private func updateBar() {
+        guard let webView else { return }
+        var url = failure?.url ?? webView.url ?? profile?.url
+        // Demo mode's pages are stand-ins for https addresses.
+        var secureContent = webView.hasOnlySecureContent
+        if url?.scheme == DemoPortal.scheme, var c = url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) {
+            c.scheme = "https"; url = c.url; secureContent = true
+        }
+        host = PortalPage.host(url)
+        security = failure == nil ? PortalPage.security(url, onlySecureContent: secureContent) : .unknown
+        isLoading = webView.isLoading
+        backAction = PortalPage.back(failedBeforeLoading: failure?.beforeLoading ?? false,
+                                     hasPage: webView.backForwardList.currentItem != nil, canGoBack: webView.canGoBack)
+    }
+
+    private func failed(_ error: Error, beforeLoading: Bool) {
+        note("navigation: \(error.localizedDescription)")
+        guard PortalPage.isFailure(error), let url = PortalPage.failedURL(error) ?? webView?.url ?? profile?.url else { return }
+        failure = Failure(url: url, beforeLoading: beforeLoading)
+        updateBar()
     }
 
     private func updateState() {
+        updateBar()
         guard let url = webView?.url?.absoluteString else { return }
         detected = detectReader(url)
         let onLogin = url == "about:blank" || url.range(of: "sign-?in|log-?in|auth|mfa|verify", options: [.regularExpression, .caseInsensitive]) != nil
@@ -302,16 +378,20 @@ final class Portal: NSObject {
 }
 
 extension Portal: WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
+    nonisolated func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        MainActor.assumeIsolated { failure = nil; updateBar() }
+    }
+
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         MainActor.assumeIsolated { updateState() }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        MainActor.assumeIsolated { note("navigation: \(error.localizedDescription)") }
+        MainActor.assumeIsolated { failed(error, beforeLoading: false) }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        MainActor.assumeIsolated { note("navigation: \(error.localizedDescription)") }
+        MainActor.assumeIsolated { failed(error, beforeLoading: true) }
     }
 
     /// Links that open a new window (target=_blank) load in the same window instead.
