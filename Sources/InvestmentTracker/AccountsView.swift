@@ -305,6 +305,13 @@ extension Notification.Name {
     static let commitFields = Notification.Name("commitFields")
 }
 
+/// The suggestions to offer for what has been typed: all of them until the text differs from what was there.
+/// Narrowing the list for a box nobody is typing in crashes macOS (NSTableViewException) once the Accounts table
+/// is scrolled, so only typing narrows it.
+func matchingSuggestions(_ all: [String], typed: String, saved: String) -> [String] {
+    typed.isEmpty || typed == saved ? all : all.filter { $0.localizedCaseInsensitiveContains(typed) }
+}
+
 /// A text field that saves when you press Return or leave it (the box, its page or the app), and reverts if the save
 /// is refused.
 struct CommitField: View {
@@ -327,7 +334,7 @@ struct CommitField: View {
             .inputOutline()
             .focused($focused)
             .textInputSuggestions {
-                ForEach(suggestions.filter { text.isEmpty || $0.localizedCaseInsensitiveContains(text) }, id: \.self) {
+                ForEach(matchingSuggestions(suggestions, typed: text, saved: shown), id: \.self) {
                     Text($0).textInputCompletion($0)
                 }
             }
@@ -401,7 +408,8 @@ struct AccountEditorSheet: View {
                     TextField("Tax bucket", text: $bucket, prompt: Text("e.g. Registered, TFSA, Non-Registered"))
                         .demoTarget("sheet:acct:bucket")
                         .textInputSuggestions {
-                            ForEach(model.taxBucketSuggestions.filter { bucket.isEmpty || $0.localizedCaseInsensitiveContains(bucket) }, id: \.self) {
+                            ForEach(matchingSuggestions(model.taxBucketSuggestions, typed: bucket, saved: account?.taxBucket ?? ""),
+                                    id: \.self) {
                                 Text($0).textInputCompletion($0)
                             }
                         }
