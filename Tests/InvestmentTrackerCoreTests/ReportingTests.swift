@@ -106,3 +106,9 @@ private func point(_ month: String, _ total: Int64, incomplete: Bool = false) ->
     #expect(Fmt.tidyMoneyInput("") == "")
     #expect(Fmt.tidyMoneyInput("-5") == "-5") // invalid stays as typed
 }
+
+@Test func chartsNeedASecondMonth() {
+    #expect(!hasChartHistory([]))
+    #expect(!hasChartHistory([point("2026-11", 100)]))
+    #expect(hasChartHistory([point("2026-11", 100), point("2026-12", 100)]))
+}

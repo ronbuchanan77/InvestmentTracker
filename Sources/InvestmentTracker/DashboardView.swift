@@ -30,6 +30,7 @@ struct DashboardView: View {
     var body: some View {
         if let latest = model.latest {
             ScrollView { content(latest).padding(Theme.pagePadding) }
+                .modifier(BulkImportConfirmation())
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
                 .navigationTitle("Dashboard")
                 .onChange(of: DemoTour.shared.dim) { if let d = DemoTour.shared.dim { dim = d; hovered = nil } }
@@ -77,6 +78,8 @@ struct DashboardView: View {
                     }
 
                     switch tab {
+                    case .netWorth where !hasChartHistory(model.series), .change where !hasChartHistory(model.series):
+                        NoChartYet().frame(maxWidth: .infinity, minHeight: chartHeight)
                     case .netWorth:
                         HStack(spacing: 6) {
                             ForEach(ChartDimension.allCases) { d in
@@ -240,6 +243,18 @@ struct DashboardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .font(.system(size: 13))
+    }
+}
+
+/// Stands in for the net worth and change charts until there's a second month to compare.
+private struct NoChartYet: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("Your chart appears after your second month. Have older figures? Load them from a spreadsheet.")
+                .foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
+            BulkLoadMenu()
+        }
     }
 }
 
