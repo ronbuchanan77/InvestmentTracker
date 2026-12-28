@@ -310,6 +310,17 @@ final class AppModel {
         section = .ledger
     }
 
+    /// The Dashboard's "Enter <month> balances" button. Amounts already typed for that month stay; unsaved ones for
+    /// another month (a portal capture can leave some) are saved or discarded first.
+    func enterBalances(for month: String) {
+        if enter.page != nil, enter.month == month { section = .enter; return }
+        confirmLeaving([.enter]) { [self] ok in
+            guard ok else { return }
+            enter.load(month)
+            section = .enter
+        }
+    }
+
     /// Enter balances' Save button: saves, then opens the month in the Ledger.
     func saveEnteredBalances() {
         // Leave the box being edited first: closing it after the save would put its amount back as unsaved.

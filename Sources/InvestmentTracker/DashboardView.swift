@@ -121,7 +121,7 @@ struct DashboardView: View {
             Spacer()
             if latest.incomplete { Badge("Incomplete month", warn: true) }
             if next <= Fmt.currentMonth() {
-                Button { model.section = .enter } label: {
+                Button { model.enterBalances(for: next) } label: {
                     Label("Enter \(Fmt.monthLabel(next)) balances", systemImage: "arrow.right")
                         .labelStyle(TrailingIcon())
                 }
