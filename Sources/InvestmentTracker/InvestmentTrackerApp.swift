@@ -96,6 +96,7 @@ struct ContentView: View {
         // The design is a light one: it keeps its look whatever the Mac's appearance.
         .preferredColorScheme(.light)
         .sheet(isPresented: $model.showingSetup) { SetupAssistant() }
+        .sheet(item: $model.editingPortalAddress) { InstitutionEditorSheet(target: $0) }
         .modifier(ErrorAlert(active: !model.showingSetup))
     }
 
