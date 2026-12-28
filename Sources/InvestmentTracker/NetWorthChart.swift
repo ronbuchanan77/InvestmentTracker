@@ -3,7 +3,8 @@ import InvestmentTrackerCore
 import SwiftUI
 
 /// Line chart of net worth over time, optionally split by owner / institution / tax bucket.
-/// Hover shows a tooltip for the nearest month; click pins that month's account breakdown.
+/// Hover shows a tooltip for the nearest month; click pins that month's account breakdown. Without a mouse, each
+/// point speaks its values and the Dashboard's picker under the chart pins the month.
 struct NetWorthChart: View {
     let points: [SeriesPoint]
     let dim: ChartDimension
@@ -113,7 +114,21 @@ struct NetWorthChart: View {
                     }
             }
         }
-        .accessibilityLabel("Net worth chart")
+        // VoiceOver gets one element a month, saying what hovering shows.
+        .accessibilityRepresentation {
+            VStack {
+                ForEach(points) { p in
+                    Text(Fmt.monthLabel(p.month)).accessibilityValue(spoken(p))
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Net worth chart")
+        }
+    }
+
+    private func spoken(_ p: SeriesPoint) -> String {
+        if stacked { return shown.map { spokenChartValue(p, series: $0, in: dim) }.joined(separator: "; ") }
+        return spokenChartValue(p, goalCents: goalValue(goalLine, at: p.month))
     }
 
     private func nearestMonth(_ loc: CGPoint, _ proxy: ChartProxy, _ geo: GeometryProxy) -> String? {

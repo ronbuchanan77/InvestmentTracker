@@ -85,6 +85,7 @@ struct DashboardView: View {
                         NetWorthChart(points: visible, dim: dim, keys: keys, shown: shown, goalLine: goalLine,
                                       hovered: $hovered, pinned: $pinned)
                             .frame(height: chartHeight)
+                        breakdownPicker
                         Divider().overlay(Theme.border)
                         legend(keys, latest: latest, goal: !goalLine.isEmpty)
                     case .change:
@@ -106,6 +107,16 @@ struct DashboardView: View {
         }
         .frame(maxWidth: 1240, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Pins a month's breakdown, as clicking the chart does, from the keyboard or with VoiceOver.
+    private var breakdownPicker: some View {
+        Picker("Show breakdown for", selection: Binding(
+            get: { model.series.contains { $0.month == pinned } ? pinned : nil }, set: { pinned = $0 })) {
+            Text("No month").tag(String?.none)
+            ForEach(model.series.reversed()) { p in Text(Fmt.monthLabel(p.month)).tag(String?.some(p.month)) }
+        }
+        .fixedSize()
     }
 
     private func header(_ latest: SeriesPoint) -> some View {

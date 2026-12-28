@@ -102,11 +102,18 @@ struct AccountsTable: View {
 
     private var table: some View {
         Table(of: Account.self) {
-            TableColumn("") { _ in
-                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                    .help("Drag to reorder")
+            TableColumn("") { a in
+                Menu {
+                    moveButton("Move Up", a.id, up: true)
+                    moveButton("Move Down", a.id, up: false)
+                } label: {
+                    Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .help("Drag to reorder, or open for Move Up and Move Down")
+                .accessibilityLabel("Reorder \(a.displayName)")
             }
-            .width(16)
+            .width(24)
             TableColumn("Institution") { a in
                 InstitutionPill(a.institution).opacity(a.active ? 1 : 0.55)
             }
@@ -161,6 +168,15 @@ struct AccountsTable: View {
                 .dropDestination(for: String.self) { index, ids in drop(ids, at: index) }
         }
         .fitTableToRows()
+    }
+
+    /// Reordering without dragging.
+    private func moveButton(_ title: String, _ id: String, up: Bool) -> some View {
+        let move = accountMove(id, up: up, shown: shown, all: model.accounts)
+        return Button(title) {
+            if let move { model.change { try $0.moveAccount(id, before: move.before) } }
+        }
+        .disabled(move == nil)
     }
 
     /// A dragged account lands just above the row it was dropped on (or last, below every row).

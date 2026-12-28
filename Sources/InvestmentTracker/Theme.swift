@@ -129,6 +129,27 @@ struct Badge: View {
     }
 }
 
+/// A badge with an explanation: clicking it, or pressing it from the keyboard or with VoiceOver, shows the text.
+struct BadgeButton: View {
+    let text: String
+    var warn = false
+    let detail: String
+    /// The spoken name, saying which row or sign-in the badge is about.
+    let label: String
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing.toggle() } label: { Badge(text, warn: warn).contentShape(Capsule()) }
+            .buttonStyle(.plain)
+            .help(detail)
+            .accessibilityLabel(label)
+            .popover(isPresented: $showing) {
+                Text(detail).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 260, alignment: .leading).padding(12)
+            }
+    }
+}
+
 /// Institution name in a capsule tinted with that institution's colour.
 struct InstitutionPill: View {
     let name: String
