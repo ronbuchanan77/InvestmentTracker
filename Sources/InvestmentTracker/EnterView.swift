@@ -156,7 +156,14 @@ struct EnterView: View {
                 }
                 .width(min: 130, ideal: 150)
                 TableColumn("Status") { r in
-                    if let st = page.status(r) { Badge(st.text, warn: st.warn).help(st.help) }
+                    if let st = page.status(r) {
+                        if st.help.isEmpty {
+                            Badge(st.text, warn: st.warn)
+                        } else {
+                            BadgeButton(text: st.text, warn: st.warn, detail: st.help,
+                                        label: "\(st.text), \(r.account.displayName)")
+                        }
+                    }
                 }
                 .width(min: 80, ideal: 96)
             }
@@ -290,11 +297,12 @@ struct CaptureCard: View {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
                 Text("\(res.rows.count) account\(res.rows.count == 1 ? "" : "s") captured")
                 if let c = res.checksum, c.ok == false {
-                    Badge("Sum off by \(Fmt.money(abs(c.diffCents ?? 0)))", warn: true)
-                        .help("The accounts don't add up to the page total. Check each balance.")
+                    let off = "Sum off by \(Fmt.money(abs(c.diffCents ?? 0)))"
+                    BadgeButton(text: off, warn: true, detail: "The accounts don't add up to the page total. Check each balance.",
+                                label: "\(off), \(p.label)")
                 }
                 if !res.warnings.isEmpty {
-                    Badge("Check", warn: true).help(res.warnings.joined(separator: "\n"))
+                    BadgeButton(text: "Check", warn: true, detail: res.warnings.joined(separator: "\n"), label: "Check, \(p.label)")
                 }
                 if res.skippedResp > 0 { Text("· RESP ignored").foregroundStyle(.secondary) }
                 if !res.missing.isEmpty {
@@ -307,8 +315,10 @@ struct CaptureCard: View {
                 if p.reader == .generic {
                     let missing = model.unreadableAccounts(p)
                     if !missing.isEmpty {
-                        Badge("\(missing.count) can't be read", warn: true)
-                            .help("No \"Find on portal page\" text: \(missing.map(\.displayName).joined(separator: ", ")). Add it on the Accounts page, or type these balances below.")
+                        let count = "\(missing.count) can't be read"
+                        BadgeButton(text: count, warn: true,
+                                    detail: "No \"Find on portal page\" text: \(missing.map(\.displayName).joined(separator: ", ")). Add it on the Accounts page, or type these balances below.",
+                                    label: "\(count), \(p.label)")
                     }
                 }
             }
