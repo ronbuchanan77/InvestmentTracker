@@ -63,8 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model else { return .terminateNow }
         guard model.commitFields() else { return .terminateCancel }
-        guard !model.pagesWithUnsavedEdits.isEmpty else { return .terminateNow }
-        model.confirmLeaving(model.pagesWithUnsavedEdits) { ok in NSApp.reply(toApplicationShouldTerminate: ok) }
+        guard !model.pagesToAskAbout.isEmpty else { return .terminateNow }
+        model.confirmLeaving(model.pagesToAskAbout) { ok in NSApp.reply(toApplicationShouldTerminate: ok) }
         return .terminateLater
     }
     func applicationDidFinishLaunching(_ notification: Notification) {

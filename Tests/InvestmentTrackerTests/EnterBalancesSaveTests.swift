@@ -117,6 +117,32 @@ final class EnterBalancesSaveTests: XCTestCase {
         }
     }
 
+    /// UX-1: a half-entered month can be left or quit without losing what was typed, and without being asked twice.
+    func testKeepForLaterKeepsAHalfEnteredMonthThroughQuitting() throws {
+        try inRunningApp { app in
+            let month = app.model.enter.month
+            await app.showEnter()
+            try await app.type("10", inBox: 0)
+            app.window.performClose(nil)
+            try await app.answer("Keep for Later")
+            await app.settle()
+            app.window.performClose(nil)
+            await app.settle()
+            XCTAssertNil(app.window.attachedSheet, "asked again")
+            XCTAssertFalse(app.window.isVisible, "the window didn't close")
+            // The app delegate then quits: nothing is left to ask about.
+            var quits: Bool?
+            app.model.confirmLeaving(app.model.pagesWithUnsavedEdits) { quits = $0 }
+            XCTAssertEqual(quits, true)
+            XCTAssertEqual(app.saved(month), [nil, nil, nil])
+
+            let reopened = AppModel()
+            reopened.open()
+            reopened.enter.loadIfNeeded()
+            XCTAssertEqual(reopened.enter.page?.drafts[app.ids[0]], "$10.00")
+        }
+    }
+
     // UX-12: the Dashboard's "Enter <month> balances" button opens the month it names.
     func testDashboardButtonOpensTheMonthItNames() throws {
         try inRunningApp { app in

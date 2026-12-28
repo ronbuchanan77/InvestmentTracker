@@ -159,6 +159,8 @@ final class AppModel {
             ledger = LedgerLocation.isDemo ? try DemoLedger.create(at: file.path) : try LedgerService(path: file.path)
             try reload()
             ledgerMonth = Fmt.currentMonth() // the ledger opens on this month (#5)
+            enter.store = DraftStore(file: LedgerLocation.draftsFile)
+            if LedgerLocation.isDemo { enter.discardAll() } // the demo ledger is new each launch
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -326,7 +328,7 @@ final class AppModel {
         do {
             let summary = try Backup.summary(of: file)
             return RestoreRequest(file: file, title: "Replace your ledger with “\(Backup.safetyCopyLabel(file))”?",
-                                  message: Backup.restoreMessage(summary, unsavedChanges: !pagesWithUnsavedEdits.isEmpty))
+                                  message: Backup.restoreMessage(summary, unsavedChanges: !pagesWithUnsavedEdits.isEmpty || enter.hasKeptDrafts))
         } catch { errorMessage = error.localizedDescription; return nil }
     }
 
@@ -338,6 +340,7 @@ final class AppModel {
             ledger = r.ledger
             settingsDraft = nil // the restored ledger has its own settings
             ledgerDrafts = [:]  // and its own balances
+            enter.discardAll()  // including amounts kept for later
             try reload()
             ledgerMonth = Fmt.currentMonth() // the ledger opens on this month (#5)
             portal.stop()
@@ -382,9 +385,10 @@ final class AppModel {
         saveNotice = month(s.month).map { InvestmentTrackerCore.saveNotice($0, changed: s.isFirst ? nil : s.changed) }
     }
 
-    /// Enter balances' Revert button: back to the saved amounts. It leaves the box being edited first, as Save does.
+    /// Enter balances' Revert and Clear buttons: back to the saved amounts. It leaves the box being edited first, as
+    /// Save does.
     func revertEnteredBalances() {
         window?.makeFirstResponder(nil)
-        enter.load(enter.month)
+        enter.discard()
     }
 }
