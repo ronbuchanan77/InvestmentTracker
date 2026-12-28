@@ -66,6 +66,7 @@ To try a build on a scratch copy of the ledger: `open -n --env INVESTMENT_TRACKE
 The ledger is `~/Library/Application Support/InvestmentTracker/ledger-v2.db`, with safety copies in `backups-v2/` beside it.
 A new ledger starts empty and opens the Setup Assistant (also File ▸ Setup Assistant…), which walks through owners,
 institutions and accounts. These can be changed later on the Accounts page (tabs: Accounts · Institutions · Owners).
+Balances typed or captured and not yet saved are kept in `enter-drafts.json` beside the ledger, and are not included in backups.
 ## Demo mode
 Start the app with `-demo` (`scripts/demo.sh`, or `open -n "/Applications/Investment Tracker.app" --args -demo`) to
 try it on a made-up household instead of your ledger. It has twenty years of monthly balances (ending last month) for

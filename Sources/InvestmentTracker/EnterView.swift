@@ -73,7 +73,7 @@ struct EnterView: View {
         let sources = page.sources
         let goal = model.goals.first { String($0.year) == page.month.prefix(4) }
         return StatRow {
-            StatCard(title: "\(Fmt.monthLabel(page.month).prefix(3)) total", value: Fmt.money(total, decimals: false)) {
+            StatCard(title: "\(Fmt.monthLabel(page.month).prefix(3)) total", value: Fmt.money(page.filledCount == 0 ? nil : total, decimals: false)) {
                 HStack(spacing: 8) {
                     if let entered = page.enteredCaption {
                         Text(entered)
@@ -201,7 +201,7 @@ struct EnterView: View {
                             Badge(st.text, warn: st.warn)
                         } else {
                             BadgeButton(text: st.text, warn: st.warn, detail: st.help,
-                                        label: "\(st.text), \(r.account.displayName)")
+                                        label: "\(st.text), \(page.spokenName(r))")
                         }
                     }
                 }

@@ -102,4 +102,30 @@ extension AppTests {
         reopened.enter.setValue(s.id("B"), "$21.00")
         #expect(!reopened.enter.showsRestoredNotice)
     }
+
+    @Test func keepingForLaterIsRememberedForEveryMonth() throws {
+        let s = try Scratch()
+        let earlier = Fmt.addMonths(s.month, -1)
+        s.type("A", "$10.00")
+        s.enter.keepForLater()
+        s.enter.load(earlier)
+        s.type("B", "$20.00")
+        s.enter.keepForLater()
+        s.enter.load(s.month)
+        #expect(s.enter.isSetAsideForLater)
+        s.enter.load(earlier)
+        #expect(s.enter.isSetAsideForLater)
+        s.type("B", "$21.00") // changed since, so leaving asks again
+        #expect(!s.enter.isSetAsideForLater)
+    }
+
+    @Test func aRestoredUntouchedDraftCountsAsKept() throws {
+        let s = try Scratch()
+        s.type("A", "$10.00")
+        #expect(!s.enter.isSetAsideForLater) // typed just now
+        let reopened = try restarted()
+        #expect(reopened.enter.isSetAsideForLater)
+        reopened.enter.setValue(s.id("B"), "$20.00")
+        #expect(!reopened.enter.isSetAsideForLater)
+    }
 }

@@ -24,11 +24,14 @@ final class VoiceOverLabelTests: XCTestCase {
         }
 
         await app.show(.enter)
+        for a in app.model.accounts { app.model.enter.setValue(a.id, "$2.00") } // both rows get an "Edited" badge
         app.model.enter.failure = .init(text: "That page couldn't be read.")
         await app.settle()
         var names = spoken(app)
-        expect(twins.map { "Balance for \($0)" } + twins.map { "Copy last month's balance for \($0)" } + ["Dismiss message"], in: names)
+        expect(twins.map { "Balance for \($0)" } + twins.map { "Copy last month's balance for \($0)" } + twins.map { "Edited, \($0)" }
+            + ["Dismiss message"], in: names)
 
+        app.model.enter.discard()
         app.model.ledgerMonth = month
         await app.show(.ledger)
         names = spoken(app)
@@ -38,7 +41,8 @@ final class VoiceOverLabelTests: XCTestCase {
         await app.show(.accounts)
         names = spoken(app)
         expect(["Find account"] + ["Edit ", "Alias for ", "Owner of ", "Tax bucket for "].flatMap { p in twins.map { p + $0 } }
-            + twins.map { "\($0) active" }, in: names)
+            + twins.map { "\($0) active" }
+            + twins.map { "Reorder \($0)" }, in: names)
 
         await app.show(.settings)
         expect(["Growth rate, percent a year", "Standard savings, dollars a year"], in: spoken(app))
@@ -60,7 +64,7 @@ final class VoiceOverLabelTests: XCTestCase {
     /// The tree can list one control more than once, so a name counts once for each place on screen it is found.
     private func spoken(_ app: TestApp) -> [String] {
         var seen: [ObjectIdentifier: NSObject] = [:], found: [(name: String, frame: NSRect)] = [] // holds each element, so none is reused
-        let controls: [NSAccessibility.Role] = [.button, .textField, .checkBox, .popUpButton, .menuButton]
+        let controls: [NSAccessibility.Role] = [.button, .textField, .checkBox, .popUpButton, .menuButton, .image]
         func text(_ o: NSObject, _ key: String) -> String? {
             o.responds(to: NSSelectorFromString(key)) ? o.value(forKey: key) as? String : nil
         }
