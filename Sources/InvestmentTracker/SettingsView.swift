@@ -407,12 +407,13 @@ struct PlanSettings: View {
                 tile("Growth rate", "Yearly return on the whole balance, compounded monthly.") {
                     HStack(spacing: 4) {
                         TextField("", text: $draft.growth, prompt: Text("5")).frame(width: 64).multilineTextAlignment(.trailing)
+                            .accessibilityLabel("Growth rate, percent a year")
                         Text("% a year").foregroundStyle(.secondary)
                     }
                 }
                 tile("Standard savings", "Added every year in 12 equal parts, unless a year below says otherwise.") {
                     HStack(spacing: 4) {
-                        MoneyField(text: $draft.standard, label: "Standard savings", prompt: "$50,000", decimals: false, width: 110)
+                        MoneyField(text: $draft.standard, label: "Standard savings, dollars a year", prompt: "$50,000", decimals: false, width: 110)
                         Text("a year").foregroundStyle(.secondary)
                     }
                 }

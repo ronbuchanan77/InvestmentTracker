@@ -123,6 +123,7 @@ struct LedgerView: View {
 
     private func table(_ data: MonthData, _ plan: LedgerEditPlan) -> some View {
         let changed = Set(plan.changes.map(\.accountId))
+        let accounts = data.rows.map(\.account)
         return Table(data.rows) {
             TableColumn("Institution") { r in InstitutionPill(r.account.institution) }
                 .width(min: 80, ideal: 100)
@@ -144,7 +145,7 @@ struct LedgerView: View {
             TableColumn("Balance") { r in
                 HStack {
                     Spacer(minLength: 0)
-                    MoneyField(text: cellText(r), label: "Balance for \(r.account.displayName)",
+                    MoneyField(text: cellText(r), label: "Balance for \(r.account.spokenName(among: accounts))",
                                prompt: r.balanceCents == nil ? "Missing" : nil,
                                invalid: plan.invalid.contains(r.id), width: 140, pastLast: focusSave)
                 }
@@ -173,7 +174,7 @@ struct LedgerView: View {
                     }
                     .buttonStyle(.borderless)
                     .help("History: where this number came from")
-                    .accessibilityLabel("History")
+                    .accessibilityLabel("History for \(r.account.spokenName(among: accounts))")
                     .popover(isPresented: Binding(get: { historyFor == r.id }, set: { if !$0 { historyFor = nil } }),
                              arrowEdge: .trailing) {
                         HistoryView(name: r.account.displayName, entries: model.audit(model.ledgerMonth, r.id))

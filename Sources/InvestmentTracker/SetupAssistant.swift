@@ -101,7 +101,8 @@ struct SetupAssistant: View {
                     TableColumn("Owner") { a in Text(a.owner).fontWeight(.semibold).foregroundStyle(Theme.ownerText(a.owner)) }.width(70)
                     TableColumn("Tax bucket") { a in Text(a.taxBucket).foregroundStyle(.secondary) }.width(min: 80, ideal: 110)
                     TableColumn("Found by") { a in Text(maskedMatchText(a.matchText) ?? "—").foregroundStyle(.secondary) }.width(min: 70, ideal: 90)
-                    TableColumn("") { a in Button("Edit") { editingAccount = .edit(a.id) } }.width(44)
+                    TableColumn("") { a in Button("Edit") { editingAccount = .edit(a.id) }
+                        .accessibilityLabel("Edit \(a.spokenName(among: model.accounts))") }.width(44)
                 }
                 .fitTableToRows(scrolls: false)
             }

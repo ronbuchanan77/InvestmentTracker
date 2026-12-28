@@ -27,6 +27,7 @@ struct AccountsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
                         TextField("Find account", text: $query).textFieldStyle(.plain).focused($searching)
+                            .accessibilityLabel("Find account")
                     }
                     .font(.system(size: 13))
                     .padding(.horizontal, 10).frame(width: 220, height: 32)
@@ -97,6 +98,8 @@ struct AccountsTable: View {
         }
     }
 
+    private func spoken(_ a: Account) -> String { a.spokenName(among: model.accounts) }
+
     private var table: some View {
         Table(of: Account.self) {
             TableColumn("") { _ in
@@ -119,20 +122,20 @@ struct AccountsTable: View {
             }
             .width(min: 140, ideal: 200)
             TableColumn("Alias") { a in
-                CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(a.name)") { v in
+                CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(spoken(a))") { v in
                     model.change { try $0.updateAccount(a.id, AccountPatch(alias: v)) }
                 }
             }
             .width(min: 90, ideal: 150)
             TableColumn("Owner") { a in
-                Picker("Owner of \(a.name)", selection: Binding(get: { a.ownerId }, set: { o in
+                Picker("Owner of \(spoken(a))", selection: Binding(get: { a.ownerId }, set: { o in
                     model.change { try $0.updateAccount(a.id, AccountPatch(ownerId: o)) }
                 })) { ForEach(model.owners) { Text($0.name).tag($0.id) } }
                 .labelsHidden()
             }
             .width(min: 86, ideal: 96)
             TableColumn("Tax bucket") { a in
-                CommitField(value: a.taxBucket, placeholder: "Tax bucket", label: "Tax bucket for \(a.name)",
+                CommitField(value: a.taxBucket, placeholder: "Tax bucket", label: "Tax bucket for \(spoken(a))",
                             suggestions: model.taxBucketSuggestions) { v in
                     let t = v.trimmingCharacters(in: .whitespaces)
                     if t.isEmpty { return false } // an emptied bucket is ignored
@@ -141,7 +144,7 @@ struct AccountsTable: View {
             }
             .width(min: 110, ideal: 130)
             TableColumn("Active") { a in
-                Toggle("\(a.name) active", isOn: Binding(get: { a.active }, set: { on in
+                Toggle("\(spoken(a)) active", isOn: Binding(get: { a.active }, set: { on in
                     model.change { try $0.updateAccount(a.id, AccountPatch(active: on)) }
                 }))
                 .labelsHidden()
@@ -149,6 +152,7 @@ struct AccountsTable: View {
             .width(44)
             TableColumn("") { a in
                 Button("Edit") { editing = .edit(a.id) }
+                    .accessibilityLabel("Edit \(spoken(a))")
                     .help("Change \(a.displayName)'s name, institution, type or how it's found on the portal page")
             }
             .width(44)

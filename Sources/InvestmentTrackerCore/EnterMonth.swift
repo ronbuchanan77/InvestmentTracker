@@ -135,8 +135,11 @@ public struct EnterMonth: Equatable, Sendable {
 
     /// What VoiceOver calls a box.
     public func spokenLabel(_ r: MonthRow) -> String {
-        "Balance for \(r.account.displayName)" + (needsBalance(r) && !plan.invalid.contains(r.id) ? ", missing" : "")
+        "Balance for \(spokenName(r))" + (needsBalance(r) && !plan.invalid.contains(r.id) ? ", missing" : "")
     }
+
+    /// The account's name in the labels of its row's controls.
+    public func spokenName(_ r: MonthRow) -> String { r.account.spokenName(among: data.rows.map(\.account)) }
 
     // ----- the page -----
 
