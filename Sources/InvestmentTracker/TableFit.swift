@@ -95,3 +95,17 @@ private struct TableHeightReader: NSViewRepresentable {
         }
     }
 }
+
+/// Which columns the Enter balances and Accounts tables have room for; `width` is the space the table is given.
+/// A narrower table folds Owner and Institution under the account name, and only then gives up Last month, so
+/// Balance, Status and Edit never need scrolling sideways.
+struct TableLayout: Hashable {
+    var foldsOwnerAndInstitution = false
+    var showsLastMonth = true
+
+    static func enter(width: CGFloat) -> TableLayout {
+        TableLayout(foldsOwnerAndInstitution: width < 840, showsLastMonth: width >= 600)
+    }
+
+    static func accounts(width: CGFloat) -> TableLayout { TableLayout(foldsOwnerAndInstitution: width < 940) }
+}

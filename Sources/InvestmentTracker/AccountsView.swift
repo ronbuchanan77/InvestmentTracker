@@ -74,6 +74,7 @@ struct AccountsTable: View {
     @Environment(AppModel.self) private var model
     let query: String
     @Binding var editing: AccountEditorSheet.Target?
+    @State private var layout = TableLayout()
 
     /// Accounts matching the search box (name, alias, institution, owner, bucket or last four digits).
     private var shown: [Account] {
@@ -92,7 +93,9 @@ struct AccountsTable: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Aliases, owners, tax buckets, order and the active flag change right here; use Edit for the rest, or to delete an account with no balances. Accounts with history can't be deleted: turn off Active instead.")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                table.padding(12).cardBackground()
+                table
+                    .onGeometryChange(for: TableLayout.self) { .accounts(width: $0.size.width) } action: { layout = $0 }
+                    .padding(12).cardBackground()
                 Spacer(minLength: 0)
             }
         }
@@ -114,33 +117,37 @@ struct AccountsTable: View {
                 .accessibilityLabel("Reorder \(a.displayName)")
             }
             .width(24)
-            TableColumn("Institution") { a in
-                InstitutionPill(a.institution).opacity(a.active ? 1 : 0.55)
-            }
-            .width(min: 80, ideal: 100)
-            TableColumn("Account") { a in
-                HStack(spacing: 4) {
-                    Text(a.name)
-                    if let l4 = a.last4, !a.name.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
+            if !layout.foldsOwnerAndInstitution {
+                TableColumn("Institution") { a in
+                    InstitutionPill(a.institution).opacity(a.active ? 1 : 0.55)
                 }
-                .lineLimit(1)
-                .opacity(a.active ? 1 : 0.55)
-                .help(a.matchText.map { "Found on the portal page by \"\(maskedMatchText($0) ?? "")\"" } ?? "")
+                .width(min: 80, ideal: 100)
             }
-            .width(min: 140, ideal: 200)
+            TableColumn("Account") { a in
+                if layout.foldsOwnerAndInstitution {
+                    VStack(alignment: .leading, spacing: 3) {
+                        accountName(a)
+                        HStack(spacing: 4) {
+                            InstitutionPill(a.institution).opacity(a.active ? 1 : 0.55)
+                            ownerPicker(a).controlSize(.small).fixedSize()
+                        }
+                    }
+                    .padding(.vertical, 2)
+                } else {
+                    accountName(a)
+                }
+            }
+            .width(min: 140, ideal: layout.foldsOwnerAndInstitution ? 190 : 200)
             TableColumn("Alias") { a in
                 CommitField(value: a.alias ?? "", placeholder: "None", label: "Alias for \(spoken(a))") { v in
                     model.change { try $0.updateAccount(a.id, AccountPatch(alias: v)) }
                 }
             }
-            .width(min: 90, ideal: 150)
-            TableColumn("Owner") { a in
-                Picker("Owner of \(spoken(a))", selection: Binding(get: { a.ownerId }, set: { o in
-                    model.change { try $0.updateAccount(a.id, AccountPatch(ownerId: o)) }
-                })) { ForEach(model.owners) { Text($0.name).tag($0.id) } }
-                .labelsHidden()
+            .width(min: 90, ideal: layout.foldsOwnerAndInstitution ? 120 : 150)
+            if !layout.foldsOwnerAndInstitution {
+                TableColumn("Owner") { a in ownerPicker(a) }
+                    .width(min: 86, ideal: 96)
             }
-            .width(min: 86, ideal: 96)
             TableColumn("Tax bucket") { a in
                 CommitField(value: a.taxBucket, placeholder: "Tax bucket", label: "Tax bucket for \(spoken(a))",
                             suggestions: model.taxBucketSuggestions) { v in
@@ -149,7 +156,7 @@ struct AccountsTable: View {
                     return model.change { try $0.updateAccount(a.id, AccountPatch(taxBucket: t)) }
                 }
             }
-            .width(min: 110, ideal: 130)
+            .width(min: 110, ideal: layout.foldsOwnerAndInstitution ? 120 : 130)
             TableColumn("Active") { a in
                 Toggle("\(spoken(a)) active", isOn: Binding(get: { a.active }, set: { on in
                     model.change { try $0.updateAccount(a.id, AccountPatch(active: on)) }
@@ -168,6 +175,24 @@ struct AccountsTable: View {
                 .dropDestination(for: String.self) { index, ids in drop(ids, at: index) }
         }
         .fitTableToRows()
+        .id(layout) // a table of its own for each set of columns, so none keeps another's widths
+    }
+
+    private func accountName(_ a: Account) -> some View {
+        HStack(spacing: 4) {
+            Text(a.name)
+            if let l4 = a.last4, !a.name.contains(l4) { Text("····\(l4)").foregroundStyle(.secondary) }
+        }
+        .lineLimit(1)
+        .opacity(a.active ? 1 : 0.55)
+        .help(a.matchText.map { "Found on the portal page by \"\(maskedMatchText($0) ?? "")\"" } ?? "")
+    }
+
+    private func ownerPicker(_ a: Account) -> some View {
+        Picker("Owner of \(spoken(a))", selection: Binding(get: { a.ownerId }, set: { o in
+            model.change { try $0.updateAccount(a.id, AccountPatch(ownerId: o)) }
+        })) { ForEach(model.owners) { Text($0.name).tag($0.id) } }
+        .labelsHidden()
     }
 
     /// Reordering without dragging.

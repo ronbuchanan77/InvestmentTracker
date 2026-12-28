@@ -150,17 +150,20 @@ struct BadgeButton: View {
     }
 }
 
-/// Institution name in a capsule tinted with that institution's colour.
+/// Institution name in a capsule tinted with that institution's colour. A name too long for its space is cut short,
+/// with the whole of it in the tooltip and to VoiceOver.
 struct InstitutionPill: View {
     let name: String
     init(_ name: String) { self.name = name }
     var body: some View {
         Text(name)
             .font(.caption.weight(.semibold))
-            .lineLimit(1).fixedSize()
+            .lineLimit(1).truncationMode(.tail)
             .padding(.horizontal, 8).padding(.vertical, 2)
             .foregroundStyle(Theme.institutionText(name))
             .background(Capsule().fill(Theme.institution(name).opacity(Theme.pillTint)))
+            .help(name)
+            .accessibilityLabel(name)
     }
 }
 

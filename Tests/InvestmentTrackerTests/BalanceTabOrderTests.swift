@@ -79,6 +79,27 @@ final class BalanceTabOrderTests: XCTestCase {
         }
     }
 
+    /// Opened in a small window, the rows further down aren't drawn yet when Tab reaches them.
+    func testTabReachesEveryBoxWhenThePageOpensInASmallWindow() throws {
+        try onPage(.enter, size: NSSize(width: 980, height: 640)) { app in
+            let month = app.model.enter.month
+            app.window.makeFirstResponder(try XCTUnwrap(self.boxes(app).first))
+            for i in 1...9 {
+                try self.type("\(i)00", app)
+                guard i < 9 else { break }
+                try await self.press(.tab, app)
+                let box = try XCTUnwrap((app.window.firstResponder as? NSTextView)?.delegate as? NSTextField,
+                                        "the cursor left the boxes after box \(i)")
+                let table = try XCTUnwrap(app.views(NSTableView.self, in: app.window.contentView).first)
+                XCTAssertEqual(table.row(for: box), i, "Tab didn't move on from box \(i)")
+                XCTAssertEqual(box.visibleRect.intersection(box.bounds).height, box.bounds.height, accuracy: 1, "box \(i) is off screen")
+            }
+            try await app.pressCommandS()
+            await app.settle()
+            XCTAssertEqual(self.saved(month, app), (1...9).map { Int64($0) * 10_000 })
+        }
+    }
+
     // ----- driving the page -----
 
     private enum Key { case tab, backTab, `return`, space }
@@ -123,8 +144,10 @@ final class BalanceTabOrderTests: XCTestCase {
     }
 
     /// Shows `page` with nine accounts. The Ledger lists a month only once it's recorded, so there each starts at $1.
-    private func onPage(_ page: SidebarItem, _ body: @escaping @MainActor (TestApp) async throws -> Void) throws {
+    private func onPage(_ page: SidebarItem, size: NSSize? = nil,
+                        _ body: @escaping @MainActor (TestApp) async throws -> Void) throws {
         let app = try TestApp()
+        if let size { app.window.setContentSize(size) }
         app.model.change { L in
             let owner = try XCTUnwrap(app.model.owners.first).id
             let bank = try XCTUnwrap(app.model.accounts.first).institutionId
