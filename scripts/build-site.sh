@@ -1,21 +1,26 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Fills in the landing page template (site/) and writes the result to build/site.
 # Usage: scripts/build-site.sh [dmg [version]]
 # The version defaults to Resources/Info.plist and the DMG to build/Investment-Tracker-<version>.dmg.
 # With no DMG the page says there is no release yet. It only says "notarised" if the DMG carries Apple's ticket.
+# Reading the ticket needs a Mac. On Linux, pass SIGNING=notarised or SIGNING=unnotarised; the default is unnotarised.
 set -euo pipefail
-INPUT="${1:+${1:A}}"
-cd "${0:A:h}/.."
-VERSION="${2:-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)}"
+INPUT="${1:-}"
+case "$INPUT" in ""|/*) ;; *) INPUT="$PWD/$INPUT" ;; esac
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+VERSION="${2:-$(python3 -c 'import plistlib; print(plistlib.load(open("Resources/Info.plist", "rb"))["CFBundleShortVersionString"])')}"
 DMG_NAME="Investment-Tracker-$VERSION.dmg"
 DMG="${INPUT:-build/$DMG_NAME}"
 [[ -z "$INPUT" || -f "$DMG" ]] || { echo "$DMG not found" >&2; exit 1; }
 
-STATE=norelease SIGNING=none SIZE=""
+STATE=norelease KNOWN_SIGNING="${SIGNING:-}" SIGNING=none SIZE=""
+case "$KNOWN_SIGNING" in ""|notarised|unnotarised) ;; *) echo "SIGNING must be notarised or unnotarised" >&2; exit 1 ;; esac
 if [[ -f "$DMG" ]]; then
   STATE=release
-  SIZE="$(awk -v b="$(stat -f %z "$DMG")" 'BEGIN { printf "%.1f MB", b / 1000000 }')"
-  if xcrun stapler validate "$DMG" >/dev/null 2>&1; then SIGNING=notarised; else SIGNING=unnotarised; fi
+  SIZE="$(awk -v b="$(wc -c < "$DMG")" 'BEGIN { printf "%.1f MB", b / 1000000 }')"
+  if [[ -n "$KNOWN_SIGNING" ]]; then SIGNING="$KNOWN_SIGNING"
+  elif command -v xcrun >/dev/null && xcrun stapler validate "$DMG" >/dev/null 2>&1; then SIGNING=notarised
+  else SIGNING=unnotarised; fi
 fi
 
 OUT=build/site
