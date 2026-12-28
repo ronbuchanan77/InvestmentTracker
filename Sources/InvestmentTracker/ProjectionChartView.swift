@@ -48,7 +48,7 @@ struct ProjectionChartView: View {
         if !goalLine.isEmpty { GoalLegend() }
 
         HStack(alignment: .firstTextBaseline) {
-            Text(caption(p)).font(.caption).foregroundStyle(.secondary)
+            Text(caption(p)).font(.caption).foregroundStyle(Theme.footnote)
             Spacer()
             Button("Edit Plan") { model.section = .settings }.buttonStyle(.link).font(.caption)
         }
@@ -61,7 +61,7 @@ struct ProjectionChartView: View {
                 Text(line.rawValue).font(.callout.weight(.semibold))
             }
             Text(Fmt.money(cents, decimals: false)).font(.title2.weight(.semibold)).monospacedDigit()
-            Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(detail).font(.caption).foregroundStyle(Theme.footnote).fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)

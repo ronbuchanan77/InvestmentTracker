@@ -163,7 +163,7 @@ struct ChartTooltip: View {
                     }
                 }
             }
-            Text("Click to pin the account breakdown.").font(.caption).foregroundStyle(.secondary).padding(.top, 2)
+            Text("Click to pin the account breakdown.").font(.caption).foregroundStyle(Theme.footnote).padding(.top, 2)
         }
         .font(.callout).monospacedDigit()
         .frame(width: 300)

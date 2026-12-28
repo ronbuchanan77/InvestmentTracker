@@ -106,7 +106,7 @@ struct SettingsView: View {
                 }
                 .id("capture")
                 Text("Settings are saved in the ledger itself, so they travel with every backup.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.footnote)
             }
             .padding(20)
             .frame(maxWidth: 860, alignment: .leading)
@@ -284,7 +284,7 @@ struct GoalsSettings: View {
                     }
                 }
                 Text("A finished year is measured against its goal; the year under way against where the goal line is for its latest month.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.footnote)
             }
         }
         .sheet(item: $editing) { g in
@@ -377,10 +377,10 @@ private struct SheetFrame<Fields: View, Note: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title).font(.headline)
             Form { fields }
-            note.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            note.font(.caption).foregroundStyle(Theme.footnote).fixedSize(horizontal: false, vertical: true)
             if let error { Text(error).foregroundStyle(Theme.bad).font(.callout) }
             HStack {
-                Text("Saved with Save Changes on the Settings page.").font(.caption).foregroundStyle(.tertiary)
+                Text("Saved with Save Changes on the Settings page.").font(.caption).foregroundStyle(Theme.footnote)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(action, action: apply).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
@@ -503,7 +503,7 @@ struct PlanSettings: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.callout.weight(.semibold))
             control()
-            Text(help).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(help).font(.caption).foregroundStyle(Theme.footnote).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -583,6 +583,6 @@ struct CaptureSettings: View {
         .formStyle(.columns)
         .frame(maxWidth: 560, alignment: .leading)
         Text("How far the plan balances read from a Sun Life portal may differ from the page's own total before the capture is flagged.")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(.caption).foregroundStyle(Theme.footnote).fixedSize(horizontal: false, vertical: true)
     }
 }
