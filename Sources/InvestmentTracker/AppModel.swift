@@ -74,6 +74,16 @@ final class AppModel {
     /// What the save that opened the Ledger did, shown at its top until the user leaves the Ledger, changes its month
     /// or edits a balance.
     var saveNotice: String?
+    /// When a box that saves by itself last did, for the brief "Saved" message. nil once that has gone.
+    var fieldSavedAt: Date?
+
+    /// Saves whatever is typed in such boxes now, as closing the window or quitting don't take the cursor out.
+    /// Returns false if a save was refused; the error alert then says why.
+    func commitFields() -> Bool {
+        let before = errorMessage
+        NotificationCenter.default.post(name: .commitFields, object: self)
+        return errorMessage == before
+    }
 
     var latest: SeriesPoint? { series.last }
 
