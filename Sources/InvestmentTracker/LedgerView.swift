@@ -10,6 +10,9 @@ struct LedgerView: View {
     @State private var historyFor: String?
     @State private var justSaved = false
     @State private var deletingMonth: String?
+    @FocusState private var saveFocused: Bool
+    /// The box Tab left for Save Changes, for Shift-Tab to return to.
+    @State private var lastBox: NSView?
 
     var body: some View {
         detail.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -143,7 +146,7 @@ struct LedgerView: View {
                     Spacer(minLength: 0)
                     MoneyField(text: cellText(r), label: "Balance for \(r.account.displayName)",
                                prompt: r.balanceCents == nil ? "Missing" : nil,
-                               invalid: plan.invalid.contains(r.id), width: 140)
+                               invalid: plan.invalid.contains(r.id), width: 140, pastLast: focusSave)
                 }
             }
             .width(min: 130, ideal: 150)
@@ -202,9 +205,21 @@ struct LedgerView: View {
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!dirty || problem != nil)
+                .focusable()
+                .focused($saveFocused)
+                .saveButtonKeys(back: lastBox, save: save)
         }
         .font(.callout)
         .padding(.horizontal, 8)
+    }
+
+    /// Tab from the last box: to Save Changes, if there is something it can save.
+    private func focusSave(from box: NSView) -> Bool {
+        lastBox = box
+        let plan = planLedgerEdits(rows: data?.rows ?? [], drafts: drafts)
+        let canSave = !drafts.isEmpty && plan.problem == nil
+        saveFocused = canSave
+        return canSave
     }
 
     private func save() {

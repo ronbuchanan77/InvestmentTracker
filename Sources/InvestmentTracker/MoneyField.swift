@@ -6,6 +6,7 @@ import SwiftUI
 /// - Clicking or tabbing into it selects what's there, so typing replaces it (no more "$0.0012").
 /// - Commas and the decimal point appear as you type: 1234567.8 shows as $1,234,567.8, and the cursor stays put.
 /// - Leaving it, or pressing Return, tidies the amount to $1,234,567.80 (or $1,234,568 with decimals: false).
+/// - In a table, Tab and Return move to the next row's box and Shift-Tab to the previous one (see balanceFocus).
 /// - Red while unset or invalid.
 ///
 /// It wraps an AppKit text field because a SwiftUI TextField on macOS stops editing when its text is
@@ -21,6 +22,8 @@ struct MoneyField: View {
     /// Hide the label (in tables); show it in forms.
     var hideLabel = true
     var width: CGFloat? = 150
+    /// In a table: moves the focus on from the last box, which it is given. Returns false if it couldn't.
+    var pastLast: ((NSView) -> Bool)? = nil
 
     var body: some View {
         if hideLabel { field } else { LabeledContent(label) { field } }
@@ -28,7 +31,8 @@ struct MoneyField: View {
 
     private var field: some View {
         let red = unset || invalid
-        return MoneyTextField(text: $text, label: label, prompt: prompt, decimals: decimals, red: red)
+        return MoneyTextField(text: $text, label: label, prompt: prompt, decimals: decimals, red: red,
+                              pastLast: pastLast)
             .frame(width: width)
             .frame(maxWidth: width == nil ? .infinity : nil)
             .inputOutline(red ? Theme.bad : Theme.fieldOutline, radius: 5)
@@ -41,6 +45,7 @@ private struct MoneyTextField: NSViewRepresentable {
     var prompt: String?
     var decimals: Bool
     var red: Bool
+    var pastLast: ((NSView) -> Bool)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -85,13 +90,46 @@ private struct MoneyTextField: NSViewRepresentable {
             if parent.text != formatted { parent.text = formatted }
         }
 
-        /// Return: tidy and stay in the field.
+        /// Tab, Return and Shift-Tab. In a table they move between the boxes; elsewhere Return tidies and stays.
         func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-            if sel == #selector(NSResponder.insertNewline(_:)), let f = control as? NSTextField {
+            let isReturn = sel == #selector(NSResponder.insertNewline(_:))
+            let backward = sel == #selector(NSResponder.insertBacktab(_:))
+            guard isReturn || backward || sel == #selector(NSResponder.insertTab(_:)),
+                  let f = control as? NSTextField else { return false }
+            if moveInTable(from: f, backward: backward) { return true }
+            if isReturn {
                 tidy(f)
                 f.currentEditor()?.selectedRange = NSRange(location: (f.stringValue as NSString).length, length: 0)
             }
             return false
+        }
+
+        /// Moves the focus on from a box in a table. False for a box outside one, or with nowhere to go.
+        private func moveInTable(from f: NSTextField, backward: Bool) -> Bool {
+            guard let table = sequence(first: f as NSView, next: \.superview).lazy.compactMap({ $0 as? NSTableView }).first
+            else { return false }
+            let row = table.row(for: f), column = table.column(for: f)
+            guard row >= 0, column >= 0 else { return false }
+            switch balanceFocus(from: row, of: table.numberOfRows, backward: backward) {
+            case .box(let next):
+                Self.scroll(table, toShow: table.rect(ofRow: next))
+                guard let cell = table.view(atColumn: column, row: next, makeIfNecessary: true),
+                      let box = Self.box(in: cell) else { return false }
+                return f.window?.makeFirstResponder(box) ?? false
+            case .save:
+                return parent.pastLast?(f) ?? false
+            case .system:
+                return false
+            }
+        }
+
+        /// Scrolls the table and, on a page that scrolls as a whole (Enter balances), the page around it.
+        private static func scroll(_ table: NSTableView, toShow row: NSRect) {
+            for view in sequence(first: table as NSView, next: \.superview) { view.scrollToVisible(view.convert(row, from: table)) }
+        }
+
+        private static func box(in view: NSView) -> SelectingTextField? {
+            (view as? SelectingTextField) ?? view.subviews.lazy.compactMap(box).first
         }
 
         /// Leaving the field (Tab or a click elsewhere): tidy.
@@ -119,6 +157,38 @@ private struct MoneyTextField: NSViewRepresentable {
             return utf16
         }
     }
+}
+
+extension View {
+    /// Keys on a Save button that Tab has focused: Space or Return saves, Shift-Tab returns to the last balance box.
+    func saveButtonKeys(back box: NSView?, save: @escaping () -> Void) -> some View {
+        onKeyPress(phases: .down) { press in
+            switch press.key {
+            case .space, .return:
+                save()
+            case .tab, KeyEquivalent("\u{19}"):
+                guard press.modifiers.contains(.shift), let box, box.window?.makeFirstResponder(box) == true
+                else { return .ignored }
+            default:
+                return .ignored
+            }
+            return .handled
+        }
+    }
+}
+
+/// Where the keyboard goes from a balance box.
+enum BalanceFocus: Equatable {
+    case box(Int)
+    case save
+    /// Nothing of ours comes before the first box: AppKit decides.
+    case system
+}
+
+/// The focus order of a column of balance boxes, `index` counting from the top.
+func balanceFocus(from index: Int, of count: Int, backward: Bool) -> BalanceFocus {
+    if backward { return index > 0 ? .box(index - 1) : .system }
+    return index + 1 < count ? .box(index + 1) : .save
 }
 
 /// A text field that selects its whole contents when clicked into, as tabbing into it already does,
