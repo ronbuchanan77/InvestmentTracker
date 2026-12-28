@@ -2,16 +2,25 @@
 // owners and institutions of the user's own) restore; the first version's files are refused with an explanation.
 import Foundation
 
+/// What the restore confirmation says about a backup.
+public struct BackupSummary: Hashable, Sendable {
+    public let date: Date
+    /// "YYYY-MM" of the newest month with balances; nil if none are recorded.
+    public let latestMonth: String?
+    public let accountCount: Int
+}
+
 public enum Backup {
     /// Stamps in local time: "20261204" and "20261204213005". (The web app uses UTC, which names an evening
     /// backup after tomorrow; local dates read better.)
     public static func stamp(_ d: Date = Date()) -> String { format(d, "yyyyMMdd") }
     public static func stampFull(_ d: Date = Date()) -> String { format(d, "yyyyMMddHHmmss") }
-    private static func format(_ d: Date, _ pattern: String) -> String {
+    private static func format(_ d: Date, _ pattern: String) -> String { formatter(pattern).string(from: d) }
+    private static func formatter(_ pattern: String) -> DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = pattern
-        return f.string(from: d)
+        return f
     }
     public static func suggestedName(_ d: Date = Date()) -> String { "ledger_\(stamp(d)).db" }
 
@@ -64,7 +73,14 @@ public enum Backup {
         let fm = FileManager.default
         let live = URL(fileURLWithPath: current.db.path)
         try fm.createDirectory(at: backupsDir, withIntermediateDirectories: true)
-        let safety = backupsDir.appendingPathComponent("pre-restore_\(stampFull()).db")
+        // A second restore within the same second (an immediate undo) must not collide with the first copy.
+        let stamp = stampFull()
+        var safety = backupsDir.appendingPathComponent("pre-restore_\(stamp).db")
+        var n = 1
+        while fm.fileExists(atPath: safety.path) {
+            n += 1
+            safety = backupsDir.appendingPathComponent("pre-restore_\(stamp)_\(n).db")
+        }
         try current.db.vacuum(into: safety.path)
 
         // Stage the incoming file next to the live one so the final swap is a same-volume rename.
@@ -86,6 +102,43 @@ public enum Backup {
             }
             throw error
         }
+    }
+
+    /// "28 Dec 2026, 12:34", in local time.
+    public static func dateLabel(_ d: Date) -> String { format(d, "d MMM yyyy, HH:mm") }
+
+    /// When a safety copy was made, read from its name; nil for any other file.
+    public static func safetyCopyDate(_ file: URL) -> Date? {
+        let name = file.deletingPathExtension().lastPathComponent
+        guard name.hasPrefix("pre-restore_") else { return nil }
+        return formatter("yyyyMMddHHmmss").date(from: String(name.dropFirst("pre-restore_".count).prefix(14)))
+    }
+
+    /// "Before restore, 28 Dec 2026, 12:34" for a safety copy, else the file's name.
+    public static func safetyCopyLabel(_ file: URL) -> String {
+        safetyCopyDate(file).map { "Before restore, \(dateLabel($0))" } ?? file.lastPathComponent
+    }
+
+    /// Checks `file` and reads what the restore confirmation names. A safety copy is dated by its name, any other
+    /// backup by when the file was last written.
+    public static func summary(of file: URL) throws -> BackupSummary {
+        try validate(file)
+        let written = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+        let db = try Database(path: file.path, readOnly: true)
+        defer { db.close() }
+        let latest = try db.get("SELECT MAX(substr(s.snapshot_date,1,7)) AS month FROM balances b JOIN snapshots s ON s.id = b.snapshot_id")
+        let accounts = try db.get("SELECT COUNT(*) AS n FROM accounts")
+        return BackupSummary(date: safetyCopyDate(file) ?? written ?? Date(), latestMonth: latest?.string("month"),
+                             accountCount: Int(accounts?.int("n") ?? 0))
+    }
+
+    public static func restoreMessage(_ s: BackupSummary, unsavedChanges: Bool) -> String {
+        let month = s.latestMonth.map(Fmt.monthLabel) ?? "none"
+        let accounts = "\(s.accountCount) account\(s.accountCount == 1 ? "" : "s")"
+        var text = "Backup from \(dateLabel(s.date)). Latest month: \(month). \(accounts).\n"
+            + "Everything in the current ledger is replaced by the backup. A safety copy of the current ledger is saved first."
+        if unsavedChanges { text += "\nYour unsaved changes will be discarded." }
+        return text
     }
 
     /// Safety copies made before restores, newest first.
