@@ -207,6 +207,26 @@ private struct EmptyAccounts: View {
     }
 }
 
+/// Stands in for the Dashboard and Enter balances while there are no accounts.
+struct NoAccountsYet: View {
+    @Environment(AppModel.self) private var model
+    @State private var editing: AccountEditorSheet.Target?
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Add your accounts first", systemImage: "building.columns")
+        } actions: {
+            Button("Add Account") { editing = .new }.buttonStyle(.borderedProminent)
+            // The editor needs an owner and an institution, which the setup assistant adds.
+            if model.owners.isEmpty || model.institutions.isEmpty {
+                Button("Set Up Investment Tracker…") { model.showingSetup = true }.buttonStyle(.link)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(item: $editing) { AccountEditorSheet(target: $0) }
+    }
+}
+
 extension AppModel {
     /// Tax buckets to suggest: the Canadian defaults plus any already in use.
     var taxBucketSuggestions: [String] {

@@ -14,24 +14,32 @@ struct EnterView: View {
         let e = model.enter
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
-                header(e)
-                if e.showsRestoredNotice { restoredNotice(e) }
-                if let page = e.page { summary(page) }
+                let noAccounts = model.accounts.isEmpty
+                if noAccounts {
+                    NoAccountsYet()
+                } else {
+                    header(e)
+                    if e.showsRestoredNotice { restoredNotice(e) }
+                    if let page = e.page { summary(page) }
+                }
+                // These stay with no accounts too: a portal capture is the other way to add them.
                 if let f = e.failure { failureBanner(f) }
                 CaptureCard()
                 NewAccountsCard()
-                Card(padding: 0, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Balances").font(.system(size: 16, weight: .semibold))
-                        Spacer()
-                        Text("\(e.rows.count) account\(e.rows.count == 1 ? "" : "s")").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                if !noAccounts {
+                    Card(padding: 0, spacing: 0) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Balances").font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Text("\(e.rows.count) account\(e.rows.count == 1 ? "" : "s")").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                        }
+                        .padding(.horizontal, 20).padding(.vertical, 16)
+                        Divider().overlay(Theme.border)
+                        VStack(alignment: .leading, spacing: 12) {
+                            if let page = e.page { table(e, page); footer(e, page) }
+                        }
+                        .padding(12)
                     }
-                    .padding(.horizontal, 20).padding(.vertical, 16)
-                    Divider().overlay(Theme.border)
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let page = e.page { table(e, page); footer(e, page) }
-                    }
-                    .padding(12)
                 }
             }
             .padding(Theme.pagePadding)
