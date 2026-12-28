@@ -111,6 +111,7 @@ struct EnterView: View {
             Button("Save Diagnostics…") { model.saveDiagnostics() }
                 .help("A text file with every digit replaced by 0 and names redacted, safe to send for a parser fix.")
             Button { model.enter.failure = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+                .accessibilityLabel("Dismiss message")
         }
         .font(.callout).padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(Theme.badSoft))
@@ -142,7 +143,7 @@ struct EnterView: View {
                         Button { e.copyFromLast(r.id) } label: { Image(systemName: "arrow.right") }
                             .buttonStyle(.borderless).disabled(r.priorCents == nil)
                             .help("Copy last month's balance for this account")
-                            .accessibilityLabel("Copy last month's balance for \(r.account.displayName)")
+                            .accessibilityLabel("Copy last month's balance for \(page.spokenName(r))")
                     }
                 }
                 .width(min: 120, ideal: 130)

@@ -101,6 +101,15 @@ public struct Account: Identifiable, Hashable, Sendable {
     /// What the UI shows: the alias if one is set, otherwise the name.
     public var displayName: String { alias ?? name }
 
+    /// What VoiceOver calls the account in a control's name: "RRSP, Sam, Northstar Investing", with the account
+    /// number's last digits only when another account would otherwise sound the same.
+    public func spokenName(among accounts: [Account]) -> String {
+        func base(_ a: Account) -> String { "\(a.displayName), \(a.owner), \(a.institution)" }
+        let name = base(self)
+        guard let last4, accounts.contains(where: { $0.id != id && base($0) == name }) else { return name }
+        return "\(name), ending \(last4)"
+    }
+
     init(row r: Row) {
         id = r.string("id") ?? ""
         institutionId = r.int("institution_id") ?? 0
