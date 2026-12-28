@@ -61,6 +61,38 @@ final class EnterBalancesSaveTests: XCTestCase {
         }
     }
 
+    /// UX-4: "-500" used to become $500, and "1.234,56" about $1.23.
+    func testPastedTextThatIsNotABalanceIsKeptAndSavesNothing() throws {
+        for (pasted, badge) in [("-500", "Negative"), ("1.234,56", "Not a number")] {
+            for isSavedMonth in [false, true] {
+                try inRunningApp { app in
+                    let month = app.model.enter.month
+                    if isSavedMonth {
+                        app.model.change { try $0.saveMonth(month, manual: app.ids.map { BalanceEntry(accountId: $0, cents: 100) }) }
+                    }
+                    await app.showEnter()
+                    try await app.type("20", inBox: 1)
+                    try await app.type("30", inBox: 2)
+                    try await app.paste(pasted, inBox: 0)
+                    app.window.makeFirstResponder(nil) // leaving the box must not tidy it into an amount either
+                    await app.settle()
+
+                    let what = "\(pasted), saved month \(isSavedMonth)"
+                    let shown = try await app.box(0).stringValue
+                    XCTAssertEqual(shown, pasted, what)
+                    let page = try XCTUnwrap(app.model.enter.page)
+                    XCTAssertEqual(page.status(page.rows[0])?.text, badge, what)
+                    if pasted == "-500" {
+                        XCTAssertEqual(page.footer?.text, "Balances can't be negative. Type 0 for an empty account.", what)
+                    }
+                    XCTAssertFalse(app.model.enter.canSave, what)
+                    XCTAssertNil(app.model.enter.save(), what)
+                    XCTAssertEqual(app.saved(month), isSavedMonth ? [100, 100, 100] : [nil, nil, nil], what)
+                }
+            }
+        }
+    }
+
     func testLeavingAnUntouchedBoxDoesNotMarkItEntered() throws {
         try inRunningApp { app in
             await app.showEnter()
@@ -232,6 +264,14 @@ final class TestApp {
         window.makeFirstResponder(try await box(i))
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         for c in s { editor.insertText(String(c), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+    }
+
+    /// Replaces the box's text in one insertion, as a paste does.
+    func paste(_ s: String, inBox i: Int) async throws {
+        window.makeFirstResponder(try await box(i))
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        editor.selectAll(nil)
+        editor.insertText(s, replacementRange: editor.selectedRange())
     }
 
     func capture(cents: Int64) async throws {

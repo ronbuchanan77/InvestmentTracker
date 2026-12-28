@@ -147,7 +147,11 @@ struct LedgerView: View {
             }
             .width(min: 130, ideal: 150)
             TableColumn("Status") { r in
-                if changed.contains(r.id) {
+                if plan.negative.contains(r.id) {
+                    Badge("Negative", warn: true).help(Fmt.negativeBalanceMessage)
+                } else if plan.invalid.contains(r.id) {
+                    Badge("Not a number", warn: true).help("Enter a number like 12,345.67 (no negatives).")
+                } else if changed.contains(r.id) {
                     Badge("Edited", warn: true).help("Not saved yet. Was \(Fmt.money(r.balanceCents))")
                 } else if r.balanceCents == nil {
                     Badge("Missing", warn: true)
@@ -157,7 +161,7 @@ struct LedgerView: View {
                     Badge(sourceLabel(s))
                 }
             }
-            .width(80)
+            .width(96)
             TableColumn("") { r in
                 if r.balanceCents != nil {
                     Button { historyFor = historyFor == r.id ? nil : r.id } label: {
@@ -179,7 +183,7 @@ struct LedgerView: View {
     /// Revert and Save Changes, enabled only while the month has unsaved edits (the same bar as Settings).
     private func saveBar(_ plan: LedgerEditPlan) -> some View {
         let dirty = !drafts.isEmpty
-        let problem = plan.invalid.isEmpty ? nil : "Type an amount, or 0 for an empty account."
+        let problem = plan.problem
         return HStack(spacing: 12) {
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad)

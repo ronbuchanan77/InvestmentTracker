@@ -97,6 +97,27 @@ public enum Fmt {
         return parseCents(s).map { money($0, decimals: decimals) } ?? raw
     }
 
+    public static let negativeBalanceMessage = "Balances can't be negative. Type 0 for an empty account."
+
+    /// Why the text in an amount box can't be used, or nil if it can (or may yet, being empty or half typed).
+    /// "$", commas and spaces are ignored; beyond those it takes digits, one point and at most two decimals.
+    public static func moneyInputError(_ raw: String) -> String? {
+        var s = Substring(raw.filter { !($0 == "$" || $0 == "," || $0.isWhitespace) })
+        let negative = s.first == "-" || s.first == "−"
+        if negative { s.removeFirst() }
+        let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+        let isAmount = parts.count <= 2 && parts.allSatisfy { $0.allSatisfy { $0.isASCII && $0.isNumber } }
+            && (parts.count < 2 || parts[1].count <= 2)
+        if !isAmount { return "Not a number" }
+        return negative ? negativeBalanceMessage : nil
+    }
+
+    /// What an amount box shows as it is typed or pasted into: tidied by liveMoneyInput, or left exactly as it is
+    /// when that would drop something and so change the amount.
+    public static func typedMoneyInput(_ raw: String) -> String {
+        moneyInputError(raw) == nil ? liveMoneyInput(raw) : raw
+    }
+
     /// Reformats a dollar amount while it is being typed: "1234567.8" → "$1,234,567.8".
     /// Keeps only digits and the first decimal point, at most two decimal places, and drops leading zeros.
     /// Empty input stays empty.

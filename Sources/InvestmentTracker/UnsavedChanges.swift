@@ -173,6 +173,7 @@ extension AppModel {
 
     var ledgerSaveBlocker: String? {
         guard let bad = ledgerPlans().first(where: { !$0.plan.invalid.isEmpty }) else { return nil }
+        if !bad.plan.negative.isEmpty { return Fmt.negativeBalanceMessage }
         return "\(Fmt.monthLabel(bad.month)) has a balance that isn't an amount (type 0 for an empty account)."
     }
 

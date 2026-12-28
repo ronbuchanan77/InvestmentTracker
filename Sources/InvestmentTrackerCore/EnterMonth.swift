@@ -93,6 +93,9 @@ public struct EnterMonth: Equatable, Sendable {
     private func isChanged(_ r: MonthRow) -> Bool { plan.changes.contains { $0.accountId == r.id } }
 
     public func status(_ r: MonthRow) -> Status? {
+        if plan.negative.contains(r.id) {
+            return Status(text: "Negative", warn: true, help: Fmt.negativeBalanceMessage)
+        }
         if plan.invalid.contains(r.id) {
             return Status(text: "Not a number", warn: true, help: "Enter a number like 12,345.67 (no negatives).")
         }
@@ -122,6 +125,7 @@ public struct EnterMonth: Equatable, Sendable {
 
     /// Why the amounts can't be saved as they stand, or nil.
     public var saveBlocker: String? {
+        if !plan.negative.isEmpty { return Fmt.negativeBalanceMessage }
         let n = unfilled.count
         if isSaved {
             return plan.invalid.isEmpty ? nil
@@ -133,12 +137,13 @@ public struct EnterMonth: Equatable, Sendable {
     public var canSave: Bool { !plan.changes.isEmpty && saveBlocker == nil }
 
     public var footer: Footer? {
+        if !plan.negative.isEmpty { return Footer(kind: .problem, text: Fmt.negativeBalanceMessage) }
         let n = unfilled.count
         guard isSaved else {
             return n == 0 ? nil : Footer(kind: .missing,
                 text: "\(n) account\(n > 1 ? "s" : "") still need\(n > 1 ? "" : "s") a balance. Type 0 for an empty account.")
         }
-        if !plan.invalid.isEmpty { return Footer(kind: .problem, text: "Type an amount, or 0 for an empty account.") }
+        if let problem = plan.problem { return Footer(kind: .problem, text: problem) }
         if isDirty { return Footer(kind: .unsaved, text: "You have unsaved changes") }
         if n > 0 {
             return Footer(kind: .missing,
