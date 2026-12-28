@@ -83,7 +83,13 @@ public struct EnterMonth: Equatable, Sendable {
 
     // ----- each box -----
 
-    public func text(_ r: MonthRow) -> String { drafts[r.id] ?? Fmt.money(r.balanceCents ?? 0) }
+    /// Empty while there is nothing recorded or typed: the box then shows its prompt.
+    public func text(_ r: MonthRow) -> String { drafts[r.id] ?? r.balanceCents.map { Fmt.money($0) } ?? "" }
+
+    /// True when a box holds text that can't be saved. An empty box is only unfilled.
+    public func isInvalid(_ r: MonthRow) -> Bool {
+        plan.invalid.contains(r.id) && !text(r).trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     private func amount(_ r: MonthRow) -> Int64? { drafts[r.id].map(Self.cents) ?? r.balanceCents }
 
@@ -164,6 +170,9 @@ public struct EnterMonth: Equatable, Sendable {
     }
     public var priorCents: Int64 { data.rows.compactMap(\.priorCents).reduce(0, +) }
     public var filledCount: Int { rows.count - unfilled.count }
+
+    /// Shown instead of the comparison and goal figures, which would mislead while any account has no balance.
+    public var enteredCaption: String? { unfilled.isEmpty ? nil : "\(filledCount) of \(rows.count) entered" }
 
     public var filledCaption: String {
         let changes = plan.changes.count, n = unfilled.count

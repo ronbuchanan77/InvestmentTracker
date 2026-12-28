@@ -62,7 +62,9 @@ struct EnterView: View {
         return StatRow {
             StatCard(title: "\(Fmt.monthLabel(page.month).prefix(3)) total", value: Fmt.money(total, decimals: false)) {
                 HStack(spacing: 8) {
-                    if page.isBlank {
+                    if let entered = page.enteredCaption {
+                        Text(entered)
+                    } else if page.isBlank {
                         Text(prior != 0 ? "Last month \(Fmt.money(prior, decimals: false))" : "Nothing entered yet")
                     } else if prior != 0 {
                         ChangeChip(Double(total - prior) / Double(prior))
@@ -82,12 +84,16 @@ struct EnterView: View {
                 Text(model.profiles.isEmpty && sources.captured == 0 ? "No portals set up" : page.typedCaption)
             }
             if let goal, let title = page.goalTitle {
-                let f = Double(total) / Double(goal.cents)
-                StatCard(title: title, trailing: Fmt.money(goal.cents, decimals: false),
-                         value: String(format: "%.1f%%", f * 100)) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ProgressTrack(fraction: f)
-                        Text(goal.cents > total ? "\(Fmt.money(goal.cents - total, decimals: false)) to go" : "Goal reached")
+                let target = Fmt.money(goal.cents, decimals: false)
+                if let entered = page.enteredCaption {
+                    StatCard(title: title, trailing: target, value: entered) { EmptyView() }
+                } else {
+                    let f = Double(total) / Double(goal.cents)
+                    StatCard(title: title, trailing: target, value: String(format: "%.1f%%", f * 100)) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ProgressTrack(fraction: f)
+                            Text(goal.cents > total ? "\(Fmt.money(goal.cents - total, decimals: false)) to go" : "Goal reached")
+                        }
                     }
                 }
             }
@@ -150,8 +156,8 @@ struct EnterView: View {
                     HStack {
                         Spacer(minLength: 0)
                         MoneyField(text: Binding(get: { e.page?.text(r) ?? "" }, set: { e.setValue(r.id, $0) }),
-                                   label: page.spokenLabel(r),
-                                   unset: page.needsBalance(r), width: 140)
+                                   label: page.spokenLabel(r), prompt: "Enter balance",
+                                   invalid: page.isInvalid(r), width: 140)
                     }
                 }
                 .width(min: 130, ideal: 150)
@@ -164,7 +170,7 @@ struct EnterView: View {
             HStack {
                 Text("Total (\(page.rows.count) accounts)").bold()
                 Spacer()
-                Text(Fmt.money(page.listedCents)).bold().monospacedDigit()
+                Text(Fmt.money(page.filledCount == 0 ? nil : page.listedCents)).bold().monospacedDigit()
             }
             .padding(.horizontal, 8)
         }
