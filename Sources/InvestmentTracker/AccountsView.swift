@@ -31,7 +31,7 @@ struct AccountsView: View {
                     .font(.system(size: 13))
                     .padding(.horizontal, 10).frame(width: 220, height: 32)
                     .background(RoundedRectangle(cornerRadius: 9).fill(Theme.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.border))
+                    .inputOutline(radius: 9)
                     Button { editing = .new } label: { Label("Add Account", systemImage: "plus") }
                         .buttonStyle(.borderedProminent).help("Add an account")
                 } else if tab == .institutions {
@@ -247,6 +247,7 @@ struct CommitField: View {
         TextField(label, text: $text, prompt: Text(placeholder))
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
+            .inputOutline()
             .focused($focused)
             .textInputSuggestions {
                 ForEach(suggestions.filter { text.isEmpty || $0.localizedCaseInsensitiveContains(text) }, id: \.self) {
@@ -330,7 +331,7 @@ struct AccountEditorSheet: View {
                     TextField("Find on portal page", text: $match, prompt: Text(matchPrompt))
                         .demoTarget("sheet:acct:match")
                 }
-                Text(matchHelp).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(matchHelp).font(.caption).foregroundStyle(Theme.footnote).fixedSize(horizontal: false, vertical: true)
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad).font(.callout)

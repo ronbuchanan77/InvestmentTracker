@@ -74,11 +74,11 @@ struct OwnersEditor: View {
             }
             HStack(spacing: 8) {
                 TextField("New owner's name", text: $draft.name, prompt: Text("Name, e.g. Alex"))
-                    .textFieldStyle(.roundedBorder).frame(width: 180)
+                    .textFieldStyle(.roundedBorder).inputOutline().frame(width: 180)
                     .focused($nameFocused)
                     .onSubmit(add)
                 TextField("Name on statements", text: $draft.fullName, prompt: Text("Name on statements (optional)"))
-                    .textFieldStyle(.roundedBorder).frame(width: 240)
+                    .textFieldStyle(.roundedBorder).inputOutline().frame(width: 240)
                     .onSubmit(add)
                 Button("Add Owner", action: add)
                     .disabled(!draft.hasName)
@@ -228,11 +228,11 @@ struct InstitutionEditorSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Sign-ins").font(.subheadline.weight(.semibold))
                     Text("Add one per login you use at this portal. The login ID is typed into the sign-in page for you (never a password). Give a sign-in an owner when the login only shows that person's accounts.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(Theme.footnote).fixedSize(horizontal: false, vertical: true)
                     ForEach($signIns) { $s in
                         HStack(spacing: 8) {
                             TextField("Login ID", text: $s.loginId, prompt: Text("Login ID (optional)"))
-                                .textFieldStyle(.roundedBorder).frame(width: 200)
+                                .textFieldStyle(.roundedBorder).inputOutline().frame(width: 200)
                                 .demoTarget("sheet:inst:login")
                             Picker("Owner", selection: $s.ownerId) {
                                 Text("Anyone's").tag(Int64?.none)

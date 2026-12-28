@@ -133,7 +133,7 @@ struct LedgerView: View {
             }
             .width(min: 150, ideal: 190)
             TableColumn("Owner") { r in
-                Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
+                Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.ownerText(r.account.owner))
             }
             .width(50)
             TableColumn("Tax bucket") { r in Text(r.account.taxBucket) }

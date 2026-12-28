@@ -46,19 +46,44 @@ enum Theme {
         Color(light: 0x3651D6, dark: 0x7F9BFF), Color(light: 0xA23A72, dark: 0xF08BC0), Color(light: 0x0A7A4B, dark: 0x3DDC97),
         Color(light: 0xC98A1B, dark: 0xE0A94A), Color(light: 0x6A4FB3, dark: 0xA58BF0), Color(light: 0x0F1B2D, dark: 0xC9D3E3),
     ]
+    /// The palettes' shades for text, 4.5:1 or better: the colours above are for marks and tints, and several are too
+    /// pale to read. Same order as `palette` and `ownerPalette`.
+    static let paletteText: [Color] = [
+        Color(light: 0x0F1B2D, dark: 0xC9D3E3), Color(light: 0x086B41, dark: 0x3DDC97), Color(light: 0x2F52C8, dark: 0xA3B7FF),
+        Color(light: 0x3A55B0, dark: 0xA9B8F0), Color(light: 0x7C5200, dark: 0xE0A94A), Color(light: 0x4F5A69, dark: 0xB8C0CC),
+    ]
+    static let ownerPaletteText: [Color] = [
+        ownerPalette[0], ownerPalette[1], ownerPalette[2],
+        Color(light: 0x855800, dark: 0xE0A94A), ownerPalette[4], ownerPalette[5],
+    ]
+    /// How strong the tint behind an institution's name is.
+    static let pillTint = 0.12
+    /// Small explanatory text under fields and charts.
+    static let footnote = muted
+    /// The outline of a box you type in: 3:1 or better against what's around it.
+    static let fieldOutline = Color(light: 0x7A8394, dark: 0x7D8595)
     /// Owner names in display order; set by AppModel whenever the ledger reloads.
     static var ownerOrder: [String] = []
     /// Each owner's palette slot, from its ID, so an owner keeps its colour when another is deleted or renamed.
     static var ownerSlots: [String: Int] = [:]
 
-    static func owner(_ o: String) -> Color {
-        guard let i = ownerSlots[o] ?? ownerOrder.firstIndex(of: o) else { return .secondary }
-        return ownerPalette[i % ownerPalette.count]
+    static func owner(_ o: String) -> Color { ownerSlot(o).map { ownerPalette[$0] } ?? .secondary }
+
+    /// The owner's colour for writing their name in.
+    static func ownerText(_ o: String) -> Color { ownerSlot(o).map { ownerPaletteText[$0] } ?? muted }
+
+    private static func ownerSlot(_ o: String) -> Int? {
+        (ownerSlots[o] ?? ownerOrder.firstIndex(of: o)).map { $0 % ownerPalette.count }
     }
 
     /// A steady colour per institution name, toned for legibility in light and dark mode.
-    static func institution(_ i: String) -> Color {
-        palette[i.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % palette.count]
+    static func institution(_ i: String) -> Color { palette[institutionSlot(i)] }
+
+    /// The institution's colour for writing its name in.
+    static func institutionText(_ i: String) -> Color { paletteText[institutionSlot(i)] }
+
+    private static func institutionSlot(_ i: String) -> Int {
+        i.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % palette.count
     }
 
     static func color(for key: String, at index: Int, in dim: ChartDimension) -> Color {
@@ -109,13 +134,12 @@ struct InstitutionPill: View {
     let name: String
     init(_ name: String) { self.name = name }
     var body: some View {
-        let c = Theme.institution(name)
         Text(name)
             .font(.caption.weight(.semibold))
             .lineLimit(1).fixedSize()
             .padding(.horizontal, 8).padding(.vertical, 2)
-            .foregroundStyle(c)
-            .background(Capsule().fill(c.opacity(0.12)))
+            .foregroundStyle(Theme.institutionText(name))
+            .background(Capsule().fill(Theme.institution(name).opacity(Theme.pillTint)))
     }
 }
 
@@ -148,6 +172,11 @@ struct Card<Content: View>: View {
 }
 
 extension View {
+    /// An outline that shows where a box you type in is; the system's own is too faint.
+    func inputOutline(_ color: Color = Theme.fieldOutline, radius: CGFloat = 6) -> some View {
+        overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(color).allowsHitTesting(false))
+    }
+
     /// The card surface on its own, for views that lay out their own padding.
     func cardBackground(radius: CGFloat = Theme.cardRadius) -> some View {
         background(RoundedRectangle(cornerRadius: radius).fill(Theme.surface)

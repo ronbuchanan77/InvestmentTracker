@@ -132,7 +132,7 @@ struct EnterView: View {
                 }
                 .width(min: 150, ideal: 190)
                 TableColumn("Owner") { r in
-                    Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(r.account.owner))
+                    Text(r.account.owner).fontWeight(.semibold).foregroundStyle(Theme.ownerText(r.account.owner))
                 }
                 .width(50)
                 TableColumn("Last month") { r in
@@ -353,7 +353,7 @@ struct NewAccountsCard: View {
             }
             .frame(width: 190, alignment: .leading)
             TextField("Name", text: Binding(get: { form.name }, set: { e.reg[r.key] = ($0, form.owner) }))
-                .textFieldStyle(.roundedBorder).frame(width: 180)
+                .textFieldStyle(.roundedBorder).inputOutline().frame(width: 180)
             Picker("Owner", selection: Binding(get: { form.owner }, set: { e.reg[r.key] = (form.name, $0) })) {
                 Text("Choose…").tag("")
                 ForEach(model.owners) { Text($0.name).tag($0.name) }

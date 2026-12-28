@@ -31,7 +31,7 @@ struct MoneyField: View {
         return MoneyTextField(text: $text, label: label, prompt: prompt, decimals: decimals, red: red)
             .frame(width: width)
             .frame(maxWidth: width == nil ? .infinity : nil)
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(red ? Theme.bad : .clear))
+            .inputOutline(red ? Theme.bad : Theme.fieldOutline, radius: 5)
     }
 }
 

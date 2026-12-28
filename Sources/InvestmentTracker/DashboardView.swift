@@ -289,7 +289,7 @@ struct BreakdownView: View {
             ForEach(point.accounts) { a in
                 GridRow {
                     HStack(spacing: 6) { Text(a.name); if a.adjusted { Badge("Adjusted", warn: true) } }
-                    Text(a.owner).fontWeight(.semibold).foregroundStyle(Theme.owner(a.owner))
+                    Text(a.owner).fontWeight(.semibold).foregroundStyle(Theme.ownerText(a.owner))
                     InstitutionPill(a.institution)
                     Text(a.bucket)
                     Text(Fmt.money(a.cents)).monospacedDigit()
