@@ -117,6 +117,55 @@ final class EnterBalancesSaveTests: XCTestCase {
         }
     }
 
+    // UX-12: the Dashboard's "Enter <month> balances" button opens the month it names.
+    func testDashboardButtonOpensTheMonthItNames() throws {
+        try inRunningApp { app in
+            let next = app.recordUpToTwoMonthsAgo()
+            await app.show(.dashboard)
+            try await app.pressEnter(next)
+            await app.settle()
+            XCTAssertEqual(app.model.section, .enter)
+            XCTAssertEqual(app.model.enter.month, next)
+            XCTAssertEqual(app.model.enter.page?.month, next)
+        }
+    }
+
+    /// A portal capture can leave unsaved amounts for another month while the Dashboard is showing.
+    func testDashboardButtonAsksBeforeDroppingAnotherMonthsAmounts() throws {
+        try inRunningApp { app in
+            let next = app.recordUpToTwoMonthsAgo(), current = Fmt.currentMonth()
+            await app.show(.dashboard)
+            app.model.enter.loadIfNeeded()
+            app.model.enter.setValue(app.ids[0], "$5.00")
+
+            try await app.pressEnter(next)
+            try await app.answer("Cancel")
+            XCTAssertEqual(app.model.section, .dashboard)
+            XCTAssertEqual(app.model.enter.month, current)
+            XCTAssertEqual(app.model.enter.page?.drafts[app.ids[0]], "$5.00")
+
+            try await app.pressEnter(next)
+            try await app.answer("Discard Changes")
+            await app.settle()
+            XCTAssertEqual(app.model.section, .enter)
+            XCTAssertEqual(app.model.enter.month, next)
+        }
+    }
+
+    func testDashboardButtonKeepsUnsavedAmountsForTheSameMonth() throws {
+        try inRunningApp { app in
+            let next = app.recordUpToTwoMonthsAgo()
+            await app.show(.dashboard)
+            app.model.enter.load(next)
+            app.model.enter.setValue(app.ids[0], "$5.00")
+            try await app.pressEnter(next)
+            await app.settle()
+            XCTAssertNil(app.window.attachedSheet)
+            XCTAssertEqual(app.model.section, .enter)
+            XCTAssertEqual(app.model.enter.page?.drafts[app.ids[0]], "$5.00")
+        }
+    }
+
     /// Fills in the month, ending with the cursor in the first or last box, then saves with `save`.
     private func checkSave(_ save: @escaping @MainActor (TestApp) async throws -> Void) throws {
         for kind in Kind.allCases {
@@ -223,8 +272,10 @@ final class TestApp {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    func showEnter() async {
-        model.shownSection = .enter
+    func showEnter() async { await show(.enter) }
+
+    func show(_ section: SidebarItem) async {
+        model.shownSection = section
         window.contentView = NSHostingView(rootView: ContentView().environment(model).background(WindowCloseGuard(model: model)))
         window.orderBack(nil)
         window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
@@ -291,6 +342,16 @@ final class TestApp {
         let month = Fmt.monthLabel(model.enter.month)
         try await press(["Save \(month)", "Save Changes"])
     }
+
+    /// Makes the latest recorded month two months back. Returns the one after it, which isn't the current month.
+    func recordUpToTwoMonthsAgo() -> String {
+        let latest = Fmt.addMonths(Fmt.currentMonth(), -2)
+        model.change { try $0.saveMonth(latest, manual: ids.map { BalanceEntry(accountId: $0, cents: 100) }) }
+        return Fmt.addMonths(latest, 1)
+    }
+
+    /// The Dashboard's button for `month`.
+    func pressEnter(_ month: String) async throws { try await press(["Enter \(Fmt.monthLabel(month)) balances"]) }
 
     func pressRevert() async throws { try await press(["Revert"]) }
 
