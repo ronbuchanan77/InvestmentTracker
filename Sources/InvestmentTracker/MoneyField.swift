@@ -7,7 +7,7 @@ import SwiftUI
 /// - Commas and the decimal point appear as you type: 1234567.8 shows as $1,234,567.8, and the cursor stays put.
 /// - Leaving it, or pressing Return, tidies the amount to $1,234,567.80 (or $1,234,568 with decimals: false).
 /// - In a table, Tab and Return move to the next row's box and Shift-Tab to the previous one (see balanceFocus).
-/// - Red while unset or invalid.
+/// - Red while invalid.
 ///
 /// It wraps an AppKit text field because a SwiftUI TextField on macOS stops editing when its text is
 /// rewritten from code mid-keystroke: typing 5678 kept only the 5 and then the box ignored the keyboard.
@@ -17,7 +17,6 @@ struct MoneyField: View {
     var prompt: String? = nil
     /// Show cents when tidied.
     var decimals = true
-    var unset = false
     var invalid = false
     /// Hide the label (in tables); show it in forms.
     var hideLabel = true
@@ -30,12 +29,11 @@ struct MoneyField: View {
     }
 
     private var field: some View {
-        let red = unset || invalid
-        return MoneyTextField(text: $text, label: label, prompt: prompt, decimals: decimals, red: red,
+        MoneyTextField(text: $text, label: label, prompt: prompt, decimals: decimals, red: invalid,
                               pastLast: pastLast)
             .frame(width: width)
             .frame(maxWidth: width == nil ? .infinity : nil)
-            .inputOutline(red ? Theme.bad : Theme.fieldOutline, radius: 5)
+            .inputOutline(invalid ? Theme.bad : Theme.fieldOutline, radius: 5)
     }
 }
 

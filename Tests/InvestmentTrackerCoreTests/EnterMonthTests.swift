@@ -33,7 +33,7 @@ private func text(_ p: EnterMonth, _ id: String) -> String { p.text(p.rows.first
 
 @Test func aNewMonthStartsBlankAndNeedsEveryAccount() throws {
     var p = try page(ledger())
-    #expect(p.rows.allSatisfy { p.text($0) == "$0.00" && p.needsBalance($0) })
+    #expect(p.rows.allSatisfy { p.text($0) == "" && p.needsBalance($0) })
     #expect(p.isBlank && !p.isDirty && !p.canSave)
     #expect(p.goalTitle == nil)
     p.type(rrsp, "$10.00"); p.type(dcpp, "0")
@@ -58,6 +58,20 @@ private func text(_ p: EnterMonth, _ id: String) -> String { p.text(p.rows.first
     #expect(p.footer?.text == "2 accounts still need a balance. Type 0 for an empty account.")
     p.type(rrsp, "")
     #expect(!p.isDirty) // nothing left to lose
+}
+
+@Test func aPartlyFilledMonthCountsWhatIsEnteredInsteadOfComparing() throws {
+    var p = try page(ledger())
+    let box = { (id: String) in p.rows.first { $0.id == id }! }
+    #expect(p.enteredCaption == "0 of 3 entered")
+    p.type(rrsp, "abc"); p.type(cash, "-5")
+    #expect(p.isInvalid(box(rrsp)) && p.isInvalid(box(cash)) && !p.isInvalid(box(dcpp)))
+    p.type(rrsp, "")
+    #expect(!p.isInvalid(box(rrsp)))
+    p.type(rrsp, "1"); p.type(dcpp, "2")
+    #expect(p.enteredCaption == "2 of 3 entered")
+    p.type(cash, "3")
+    #expect(p.enteredCaption == nil)
 }
 
 // ----- a saved month -----
@@ -103,7 +117,7 @@ private func text(_ p: EnterMonth, _ id: String) -> String { p.text(p.rows.first
     var p = try page(L)
     #expect(p.footer == .init(kind: .missing, text: "2 accounts have no balance for Dec 2026. Type 0 for an empty account."))
     #expect(!p.isDirty && p.filledCaption == "2 still to fill in")
-    #expect(p.needsBalance(p.rows.first { $0.id == cash }!) && text(p, cash) == "$0.00")
+    #expect(p.needsBalance(p.rows.first { $0.id == cash }!) && text(p, cash) == "")
     p.type(cash, "0")
     #expect(status(p, cash) == .init(text: "Edited", warn: true, help: "Not saved yet."))
     p.type(cash, "")

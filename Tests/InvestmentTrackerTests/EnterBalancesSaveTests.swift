@@ -93,6 +93,48 @@ final class EnterBalancesSaveTests: XCTestCase {
         }
     }
 
+    // UX-10: empty boxes read as a red "$0.00", and a partly filled month showed a large drop and goal percentage.
+    func testAPartlyFilledMonthShowsNoZeroesOrDrop() throws {
+        try inRunningApp { app in
+            let month = app.model.enter.month
+            app.model.change { L in
+                try L.saveMonth(Fmt.addMonths(month, -1), manual: app.ids.map { BalanceEntry(accountId: $0, cents: 100_000) })
+                try L.saveGoal(year: Int(month.prefix(4))!, cents: 1_000_000)
+            }
+            await app.showEnter()
+            for i in 0..<3 {
+                let box = try await app.box(i)
+                XCTAssertEqual(box.stringValue, "", "box \(i)")
+                XCTAssertEqual(box.placeholderString, "Enter balance", "box \(i)")
+                XCTAssertEqual(box.textColor, .labelColor, "box \(i) is red")
+            }
+            var shown = app.shownText()
+            XCTAssertFalse(shown.contains("$0.00"), shown)
+            XCTAssertFalse(shown.contains("%"), shown)
+            XCTAssertTrue(shown.contains("0 of 3 entered"), shown)
+
+            try await app.type("10", inBox: 0)
+            await app.settle()
+            shown = app.shownText()
+            XCTAssertTrue(shown.contains("1 of 3 entered"), shown)
+            XCTAssertFalse(shown.contains("%"), shown)
+            XCTAssertFalse(shown.contains("to go"), shown)
+
+            try await app.paste("abc", inBox: 1)
+            await app.settle()
+            let invalid = try await app.box(1)
+            XCTAssertNotEqual(invalid.textColor, .labelColor, "invalid text isn't red")
+
+            try await app.paste("20", inBox: 1)
+            try await app.type("30", inBox: 2)
+            await app.settle()
+            shown = app.shownText()
+            XCTAssertFalse(shown.contains("of 3 entered"), shown)
+            XCTAssertTrue(shown.contains("%"), shown)
+            XCTAssertTrue(shown.contains("to go"), shown)
+        }
+    }
+
     func testLeavingAnUntouchedBoxDoesNotMarkItEntered() throws {
         try inRunningApp { app in
             await app.showEnter()
@@ -324,6 +366,21 @@ final class TestApp {
     func views<V: NSView>(_ type: V.Type, in v: NSView?) -> [V] {
         guard let v else { return [] }
         return ((v as? V).map { [$0] } ?? []) + v.subviews.flatMap { views(type, in: $0) }
+    }
+
+    /// Everything on the page that VoiceOver can read, one item per line.
+    func shownText() -> String {
+        var out: [String] = []
+        func walk(_ element: Any?) {
+            guard let o = element as AnyObject? else { return }
+            if let label = o.accessibilityLabel?() ?? nil { out.append(label) }
+            // By selector: several types declare accessibilityValue, so Swift can't pick one on AnyObject.
+            let value = NSSelectorFromString("accessibilityValue")
+            if let n = o as? NSObject, n.responds(to: value), let v = n.perform(value)?.takeUnretainedValue() as? String { out.append(v) }
+            for child in (o.accessibilityChildren?() ?? nil) ?? [] { walk(child) }
+        }
+        walk(window.contentView)
+        return out.joined(separator: "\n")
     }
 
     /// The balance boxes, top to bottom.
