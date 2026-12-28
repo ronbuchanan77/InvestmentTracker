@@ -97,6 +97,10 @@ jobs:
               echo "**This build is not notarised by Apple.** The first time you open it, macOS blocks it. Click Done,"
               echo "then go to System Settings > Privacy & Security, scroll down and click **Open Anyway**."
               echo
+            else
+              # scripts/release.sh has checked the ticket. pages.yml looks for this exact line.
+              echo "Notarised by Apple."
+              echo
             fi
             echo "## Changes"
             git log --no-merges --format='- %s (%h)' "${previous:+$previous..}$GITHUB_REF_NAME"

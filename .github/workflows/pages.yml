@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26 # scripts/build-site.sh checks the DMG's notarisation ticket, which needs macOS
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -27,6 +27,11 @@ jobs:
             --jq '.[] | select(.isLatest) | .tagName')"
           if [ -n "$tag" ]; then
             gh release download "$tag" --pattern 'Investment-Tracker-*.dmg' --dir build/release
+            # Checking Apple's ticket needs a Mac, so the Release workflow records the result in the notes.
+            SIGNING=unnotarised
+            notes="$(gh release view "$tag" --json body --jq .body | tr -d '\r')"
+            if grep -qxF 'Notarised by Apple.' <<<"$notes"; then SIGNING=notarised; fi
+            export SIGNING
             scripts/build-site.sh "build/release/Investment-Tracker-${tag#v}.dmg" "${tag#v}"
           else
             scripts/build-site.sh

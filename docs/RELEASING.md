@@ -65,3 +65,6 @@ Without those two variables `scripts/release.sh` makes an ad-hoc DMG.
 ## Landing page
 `site/index.html` is a template. `scripts/build-site.sh` fills in the version, size and download link and writes
 `build/site/`. The page says "notarised" only when the DMG it links to carries Apple's notarisation ticket.
+The Release workflow checks the ticket on a Mac and puts the line "Notarised by Apple." in the release notes. The Pages
+workflow runs on Linux and looks for that exact line, so keep it if you edit the notes, and add it to a notarised release
+you publish by hand.
