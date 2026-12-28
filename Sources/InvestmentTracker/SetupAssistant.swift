@@ -21,6 +21,7 @@ struct SetupAssistant: View {
     @State private var step: Step = .welcome
     @State private var editingInstitution: InstitutionEditorSheet.Target?
     @State private var editingAccount: AccountEditorSheet.Target?
+    @State private var ownerDraft = OwnerDraft()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -72,7 +73,7 @@ struct SetupAssistant: View {
             Text("You can change any of this later on the Accounts page.").foregroundStyle(.secondary)
         case .owners:
             header("Who owns the accounts?", "Add each person, plus a Joint owner if you have shared accounts. Add at least one to continue.")
-            OwnersEditor(embedded: true)
+            OwnersEditor(embedded: true, draft: ownerDraft)
         case .institutions:
             header("Where are the accounts held?", "Add each bank, brokerage, pension plan or other institution. Add at least one to continue.")
             InstitutionsEditor(editing: $editingInstitution, embedded: true)
@@ -126,17 +127,25 @@ struct SetupAssistant: View {
                 }
                 .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             } else {
-                Button(step == .welcome ? "Get Started" : "Continue") { step = Step(rawValue: step.rawValue + 1) ?? .done }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                Button(step == .welcome ? "Get Started" : "Continue", action: advance)
+                    // While an owner is being typed, Return belongs to the box, which adds it.
+                    .keyboardShortcut(step == .owners && !ownerDraft.isEmpty ? nil : .defaultAction)
+                    .buttonStyle(.borderedProminent)
                     .disabled(blocker != nil)
             }
         }
     }
 
+    /// Goes to the next step, first adding an owner typed but not yet added. Stays if that owner can't be added.
+    private func advance() {
+        if step == .owners, ownerDraft.hasName, !ownerDraft.add(to: model) { return }
+        step = Step(rawValue: step.rawValue + 1) ?? .done
+    }
+
     /// Why Continue is off on this step, if it is.
     private var blocker: String? {
         switch step {
-        case .owners where model.owners.isEmpty: "Add an owner to continue."
+        case .owners where model.owners.isEmpty && !ownerDraft.hasName: "Add an owner to continue."
         case .institutions where model.institutions.isEmpty: "Add an institution to continue."
         default: nil
         }

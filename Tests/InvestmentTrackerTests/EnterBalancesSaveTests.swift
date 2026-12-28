@@ -244,7 +244,7 @@ final class TestApp {
         throw Missing(what: what)
     }
 
-    private func views<V: NSView>(_ type: V.Type, in v: NSView?) -> [V] {
+    func views<V: NSView>(_ type: V.Type, in v: NSView?) -> [V] {
         guard let v else { return [] }
         return ((v as? V).map { [$0] } ?? []) + v.subviews.flatMap { views(type, in: $0) }
     }
@@ -298,7 +298,7 @@ final class TestApp {
 
     /// Presses a button on the page, found by any of these titles, the way VoiceOver does. Not with mouse events:
     /// those don't reach the page while the screen is locked.
-    private func press(_ titles: [String]) async throws {
+    func press(_ titles: [String]) async throws {
         await settle()
         let button = try await wait(for: "the \(titles[0]) button") { accessibilityElement(titled: titles, in: window.contentView) }
         XCTAssertEqual(button.accessibilityPerformPress?(), true, "pressing \(titles[0])")
