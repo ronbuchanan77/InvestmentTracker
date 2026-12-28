@@ -309,15 +309,25 @@ final class AppModel {
         } catch { errorMessage = error.localizedDescription; return nil }
     }
 
-    /// Asks for a backup file to restore. Validation happens before the user is asked to confirm.
+    /// Asks for a backup file to restore. `restoreRequest` checks it before the user is asked to confirm.
     func chooseRestoreFile() -> URL? {
         let panel = NSOpenPanel()
         panel.title = "Choose a Ledger Backup"
         panel.allowedContentTypes = [UTType(filenameExtension: "db") ?? .data]
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        do { try Backup.validate(url); return url }
-        catch { errorMessage = error.localizedDescription; return nil }
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    struct RestoreRequest { let file: URL; let title: String; let message: String }
+
+    /// What to ask before restoring `file`. nil (with the problem in the error alert) if it can't be restored.
+    func restoreRequest(_ file: URL) -> RestoreRequest? {
+        do {
+            let summary = try Backup.summary(of: file)
+            return RestoreRequest(file: file, title: "Replace your ledger with “\(Backup.safetyCopyLabel(file))”?",
+                                  message: Backup.restoreMessage(summary, unsavedChanges: !pagesWithUnsavedEdits.isEmpty))
+        } catch { errorMessage = error.localizedDescription; return nil }
     }
 
     /// Replaces the ledger with `file`. Returns the safety copy of the previous ledger.

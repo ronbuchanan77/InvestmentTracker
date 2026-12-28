@@ -4,7 +4,7 @@ import SwiftUI
 
 struct BackupView: View {
     @Environment(AppModel.self) private var model
-    @State private var pendingRestore: URL?
+    @State private var pendingRestore: AppModel.RestoreRequest?
     @State private var notice: (text: String, file: URL)?
 
     var body: some View {
@@ -36,7 +36,7 @@ struct BackupView: View {
                     Text("Restore").font(.title3.weight(.semibold))
                     Text("Choose a backup file (ledger_YYYYMMDD.db). It is checked for damage before anything is replaced, and your current ledger is saved first as a safety copy.")
                         .foregroundStyle(.secondary)
-                    Button("Restore from Backup…") { pendingRestore = model.chooseRestoreFile() }
+                    Button("Restore from Backup…") { pendingRestore = model.chooseRestoreFile().flatMap(model.restoreRequest) }
                 }
 
                 let copies = Backup.safetyCopies(in: LedgerLocation.backupsDir)
@@ -47,8 +47,10 @@ struct BackupView: View {
                             .font(.callout).foregroundStyle(.secondary)
                         ForEach(copies, id: \.self) { f in
                             HStack {
-                                Text(f.lastPathComponent).monospacedDigit()
+                                Text(Backup.safetyCopyLabel(f)).monospacedDigit()
                                 Spacer()
+                                Button("Restore…") { pendingRestore = model.restoreRequest(f) }
+                                    .accessibilityLabel("Restore \(Backup.safetyCopyLabel(f))")
                                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([f]) }
                                     .buttonStyle(.link)
                             }
@@ -68,17 +70,17 @@ struct BackupView: View {
         }
         .navigationTitle("Backup & restore")
         .confirmationDialog(
-            "Replace your ledger with “\(pendingRestore?.lastPathComponent ?? "")”?",
+            pendingRestore?.title ?? "",
             isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }),
             presenting: pendingRestore
-        ) { file in
+        ) { request in
             Button("Replace Ledger", role: .destructive) {
-                if let safety = model.restore(from: file) {
-                    notice = ("Restored \(file.lastPathComponent). Your previous ledger was saved as \(safety.lastPathComponent).", safety)
+                if let safety = model.restore(from: request.file) {
+                    notice = ("Restored \(Backup.safetyCopyLabel(request.file)). Your previous ledger is in Safety copies as “\(Backup.safetyCopyLabel(safety))”.", safety)
                 }
             }
-        } message: { _ in
-            Text("Everything in the current ledger is replaced by the backup. A safety copy of the current ledger is saved first.")
+        } message: { request in
+            Text(request.message)
         }
     }
 
