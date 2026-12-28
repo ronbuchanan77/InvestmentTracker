@@ -43,7 +43,7 @@ struct BackupView: View {
                 if !copies.isEmpty {
                     Card {
                         Text("Safety copies").font(.title3.weight(.semibold))
-                        Text("Made automatically before each restore. Restore one of these to undo a restore.")
+                        Text("Made automatically before each restore and before a month is deleted. Restore one of these to undo either.")
                             .font(.callout).foregroundStyle(.secondary)
                         ForEach(copies, id: \.self) { f in
                             HStack {

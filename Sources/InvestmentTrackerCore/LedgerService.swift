@@ -422,6 +422,17 @@ public final class LedgerService: @unchecked Sendable {
         return try requireAccount(id)
     }
 
+    /// Only for an account entered by mistake: one with any balance is made inactive instead, so history stays.
+    public func deleteAccount(_ id: String) throws {
+        try db.tx {
+            let a = try requireAccount(id)
+            if try db.get("SELECT 1 AS x FROM balances WHERE account_id = ?", id) != nil {
+                throw LedgerError(409, "\(a.displayName) has balances recorded, so it can't be deleted. Turn off Active instead.")
+            }
+            try db.run("DELETE FROM accounts WHERE id = ?", id)
+        }
+    }
+
     // ---------- first-run setup ----------
 
     /// True until the setup assistant is finished or skipped on this ledger.
@@ -528,6 +539,15 @@ public final class LedgerService: @unchecked Sendable {
                        try monthEnd(month), accountId, "delete", row.int("balance_cents"), row.string("source"))
             let left = try db.get("SELECT COUNT(*) AS n FROM balances WHERE snapshot_id = ?", snapId)?.int("n") ?? 0
             if left == 0 { try db.run("DELETE FROM snapshots WHERE id = ?", snapId) }
+        }
+    }
+
+    /// Deletes every balance of a month, all or nothing, and with them the month. The app calls this through
+    /// Backup.deleteMonth, which saves a safety copy first.
+    func deleteMonth(_ month: String) throws {
+        try db.tx {
+            let ids = try getMonth(month).rows.filter { $0.balanceCents != nil }.map(\.id)
+            for id in ids { try deleteBalance(month, id) }
         }
     }
 

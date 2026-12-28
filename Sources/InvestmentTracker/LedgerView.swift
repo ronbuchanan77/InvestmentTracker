@@ -9,12 +9,25 @@ struct LedgerView: View {
     @State private var data: MonthData?
     @State private var historyFor: String?
     @State private var justSaved = false
+    @State private var deletingMonth: String?
 
     var body: some View {
         detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Ledger")
         .task(id: "\(model.ledgerMonth)|\(model.revision)") { data = model.month(model.ledgerMonth) }
         .onChange(of: model.ledgerMonth) { justSaved = false }
+        .confirmationDialog(
+            "Delete all balances for \(deletingMonth.map(Fmt.monthLabel) ?? "")?",
+            isPresented: Binding(get: { deletingMonth != nil }, set: { if !$0 { deletingMonth = nil } }),
+            presenting: deletingMonth
+        ) { month in
+            Button("Delete \(Fmt.monthLabel(month))", role: .destructive) {
+                justSaved = false
+                model.deleteMonth(month)
+            }
+        } message: { _ in
+            Text("You can't undo this. A safety copy is saved first.")
+        }
         .confirmationDialog(
             "Load balances from “\(model.pendingBulkImport?.file ?? "")”?",
             isPresented: Binding(get: { model.pendingBulkImport != nil }, set: { if !$0 { model.pendingBulkImport = nil } }),
@@ -57,6 +70,8 @@ struct LedgerView: View {
                         Text("Balances").font(.system(size: 15, weight: .semibold))
                         Spacer()
                         Text("\(plan.recordedCount) accounts").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                        Button("Delete \(Fmt.monthLabel(model.ledgerMonth))…") { deletingMonth = model.ledgerMonth }
+                            .controlSize(.small)
                     }
                     .padding(.horizontal, 20).padding(.vertical, 14)
                     Divider()

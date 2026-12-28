@@ -88,9 +88,30 @@ public enum Backup {
         }
     }
 
-    /// Safety copies made before restores, newest first.
+    /// Deletes a month's balances after saving a safety copy of the ledger as it was. Returns the copy's location.
+    /// If the copy can't be saved, nothing is deleted.
+    public static func deleteMonth(_ month: String, from ledger: LedgerService, backupsDir: URL) throws -> URL {
+        guard try ledger.getMonth(month).exists else {
+            throw LedgerError(404, "Nothing is recorded for \(Fmt.monthLabel(month)).")
+        }
+        let fm = FileManager.default
+        try fm.createDirectory(at: backupsDir, withIntermediateDirectories: true)
+        let name = "pre-delete_\(stampFull())"
+        var safety = backupsDir.appendingPathComponent("\(name).db"), n = 1
+        while fm.fileExists(atPath: safety.path) {
+            n += 1
+            safety = backupsDir.appendingPathComponent("\(name)_\(n).db")
+        }
+        try ledger.db.vacuum(into: safety.path)
+        try ledger.deleteMonth(month)
+        return safety
+    }
+
+    /// Safety copies made before restores and month deletions, newest first.
     public static func safetyCopies(in dir: URL) -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "db" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        // By the time after the "pre-…_" prefix, so the two kinds are listed together.
+        func when(_ u: URL) -> Substring { u.deletingPathExtension().lastPathComponent.drop { $0 != "_" } }
+        return files.filter { $0.pathExtension == "db" }.sorted { when($0) > when($1) }
     }
 }
