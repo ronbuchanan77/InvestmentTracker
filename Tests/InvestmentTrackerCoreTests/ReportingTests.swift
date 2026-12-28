@@ -106,3 +106,21 @@ private func point(_ month: String, _ total: Int64, incomplete: Bool = false) ->
     #expect(Fmt.tidyMoneyInput("") == "")
     #expect(Fmt.tidyMoneyInput("-5") == "-5") // invalid stays as typed
 }
+
+@Test func typedMoneyThatWouldChangeTheAmountIsLeftAsTyped() {
+    for text in ["1.234,56", "1.2.3", "1234.567", "12a3", "abc", "(500)", "5-", "--5"] {
+        #expect(Fmt.typedMoneyInput(text) == text)
+        #expect(Fmt.moneyInputError(text) == "Not a number")
+    }
+    for text in ["-500", "-$1,234.56", "$-5", "−500", "-"] {
+        #expect(Fmt.typedMoneyInput(text) == text)
+        #expect(Fmt.moneyInputError(text) == "Balances can't be negative. Type 0 for an empty account.")
+    }
+}
+
+@Test func typedMoneyAcceptsDollarSignsCommasAndSpaces() {
+    #expect(Fmt.typedMoneyInput(" $ 1,234.56 ") == "$1,234.56")
+    #expect(Fmt.typedMoneyInput("1 234\u{00A0}567") == "$1,234,567")
+    #expect(Fmt.typedMoneyInput("500\n") == "$500")
+    for text in ["", "$", ".", ".5", "1234."] { #expect(Fmt.moneyInputError(text) == nil) }
+}

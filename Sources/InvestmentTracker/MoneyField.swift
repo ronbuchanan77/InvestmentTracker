@@ -75,7 +75,7 @@ private struct MoneyTextField: NSViewRepresentable {
         func controlTextDidChange(_ note: Notification) {
             guard let f = note.object as? NSTextField, let editor = f.currentEditor() else { return }
             let raw = f.stringValue
-            let formatted = Fmt.liveMoneyInput(raw)
+            let formatted = Fmt.typedMoneyInput(raw)
             if formatted != raw {
                 let caret = editor.selectedRange.location
                 let kept = Self.significant(in: String((raw as NSString).substring(to: min(caret, (raw as NSString).length))))

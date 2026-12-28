@@ -8,12 +8,19 @@ public struct LedgerEditPlan: Equatable, Sendable {
     public var changes: [BalanceEntry] = []
     /// Accounts whose typed text isn't an amount (or was cleared on a recorded balance; type 0 instead).
     public var invalid: Set<String> = []
+    /// Those of `invalid` that are a negative amount.
+    public var negative: Set<String> = []
     /// The month total if the plan were saved (invalid cells count at their recorded value).
     public var totalCents: Int64 = 0
     /// Accounts with a balance once saved.
     public var recordedCount = 0
 
     public var canSave: Bool { invalid.isEmpty && !changes.isEmpty }
+    /// What to tell the user about the invalid amounts, or nil if there are none.
+    public var problem: String? {
+        if invalid.isEmpty { return nil }
+        return negative.isEmpty ? "Type an amount, or 0 for an empty account." : Fmt.negativeBalanceMessage
+    }
 }
 
 /// Compares the typed text per account (`drafts`, keyed by account ID) with the month's recorded rows.
@@ -30,6 +37,7 @@ public func planLedgerEdits(rows: [MonthRow], drafts: [String: String]) -> Ledge
                 cents = c
             } else {
                 plan.invalid.insert(r.id)
+                if Fmt.moneyInputError(text) == Fmt.negativeBalanceMessage { plan.negative.insert(r.id) }
             }
         }
         if let cents { plan.totalCents += cents; plan.recordedCount += 1 }

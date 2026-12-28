@@ -47,6 +47,15 @@ private func seeded() throws -> LedgerService {
     #expect(plan.totalCents == 100000 + 5000 + 500) // invalid cells count at their recorded value
 }
 
+@Test func planNamesANegativeBalanceAndWillNotSaveIt() throws {
+    let L = try seeded()
+    let rows = try L.getMonth("2026-11").rows
+    let plan = planLedgerEdits(rows: rows, drafts: ["SUNLIFE-RRSP": "-500", "CASH-FOR-INVESTING": "1.234,56"])
+    #expect(plan.negative == ["SUNLIFE-RRSP"])
+    #expect(plan.problem == "Balances can't be negative. Type 0 for an empty account.")
+    #expect(plan.changes.isEmpty && !plan.canSave)
+}
+
 @Test func saveLedgerEditsAdjustsEntersAndAudits() throws {
     let L = try seeded()
     let n = try L.saveLedgerEdits("2026-11", [
