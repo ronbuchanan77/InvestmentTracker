@@ -28,7 +28,9 @@ struct DashboardView: View {
     }
 
     var body: some View {
-        if let latest = model.latest {
+        if model.accounts.isEmpty {
+            NoAccountsYet().navigationTitle("Dashboard")
+        } else if let latest = model.latest {
             ScrollView { content(latest).padding(Theme.pagePadding) }
                 .modifier(BulkImportConfirmation())
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
@@ -39,16 +41,8 @@ struct DashboardView: View {
         } else {
             ContentUnavailableView {
                 Label("No balances recorded yet", systemImage: "chart.line.uptrend.xyaxis")
-            } description: {
-                if model.owners.isEmpty || model.institutions.isEmpty {
-                    Text("Start by adding who owns the accounts, where they're held, and the accounts themselves.")
-                }
             } actions: {
-                if model.owners.isEmpty || model.institutions.isEmpty {
-                    Button("Set Up Investment Tracker…") { model.showingSetup = true }.buttonStyle(.borderedProminent)
-                } else {
-                    Button("Enter your first month") { model.section = .enter }.buttonStyle(.borderedProminent)
-                }
+                Button("Enter your first month") { model.section = .enter }.buttonStyle(.borderedProminent)
             }
             .navigationTitle("Dashboard")
         }
