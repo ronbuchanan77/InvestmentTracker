@@ -223,7 +223,13 @@ extension AppModel {
     }
 }
 
-/// A text field that saves when you press Return or leave it, and reverts if the save is refused.
+extension Notification.Name {
+    /// Posted by the app's model before the window closes or the app quits, so boxes still being typed in save.
+    static let commitFields = Notification.Name("commitFields")
+}
+
+/// A text field that saves when you press Return or leave it (the box, its page or the app), and reverts if the save
+/// is refused.
 struct CommitField: View {
     let value: String
     let placeholder: String
@@ -231,7 +237,10 @@ struct CommitField: View {
     var suggestions: [String] = []
     /// Returns true if the new value was saved.
     let commit: (String) -> Bool
+    @Environment(AppModel.self) private var model
     @State private var text = ""
+    /// What the box held before the user's typing: without any, there is nothing to save.
+    @State private var shown = ""
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -244,16 +253,23 @@ struct CommitField: View {
                     Text($0).textInputCompletion($0)
                 }
             }
-            .onAppear { text = value }
-            .onChange(of: value) { if !focused { text = value } }
+            .onAppear { text = value; shown = value }
+            .onChange(of: value) { if !focused || text == shown { text = value; shown = value } }
             .onSubmit(save)
             .onChange(of: focused) { if !focused { save() } }
+            .onDisappear(perform: save)
+            .onReceive(NotificationCenter.default.publisher(for: .commitFields, object: model)) { _ in save() }
             .accessibilityLabel(label)
     }
 
     private func save() {
-        guard text != value else { return }
-        if !commit(text) { text = value }
+        guard text != shown, text != value else { return }
+        if commit(text) {
+            shown = text
+            model.fieldSavedAt = Date()
+        } else {
+            text = value; shown = value
+        }
     }
 }
 

@@ -57,10 +57,13 @@ struct InvestmentTrackerApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
 
-    /// Quitting with unsaved edits asks Save / Discard / Cancel first.
+    /// Quitting saves a box still being typed in (staying open if that is refused), then, with unsaved edits, asks
+    /// Save / Discard / Cancel first.
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model, !model.pagesWithUnsavedEdits.isEmpty else { return .terminateNow }
+        guard let model else { return .terminateNow }
+        guard model.commitFields() else { return .terminateCancel }
+        guard !model.pagesWithUnsavedEdits.isEmpty else { return .terminateNow }
         model.confirmLeaving(model.pagesWithUnsavedEdits) { ok in NSApp.reply(toApplicationShouldTerminate: ok) }
         return .terminateLater
     }
@@ -89,6 +92,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.page)
+            .overlay(alignment: .bottom) { FieldSavedMessage() }
         }
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 980, minHeight: 640)
@@ -109,6 +113,32 @@ struct ContentView: View {
             case .backup: BackupView()
             case .settings: SettingsView()
             }
+    }
+}
+
+/// "Saved", for a moment after a box saves by itself. At the foot of the window, so it also shows when leaving the
+/// box's page is what saved it.
+struct FieldSavedMessage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Group {
+            if model.fieldSavedAt != nil {
+                Label("Saved", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.good)
+                    .padding(.horizontal, 14).frame(height: 32)
+                    .background(Capsule().fill(Theme.surface))
+                    .overlay(Capsule().strokeBorder(Theme.border))
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+            }
+        }
+        .task(id: model.fieldSavedAt) {
+            guard model.fieldSavedAt != nil else { return }
+            AccessibilityNotification.Announcement("Saved").post()
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { model.fieldSavedAt = nil }
+        }
     }
 }
 

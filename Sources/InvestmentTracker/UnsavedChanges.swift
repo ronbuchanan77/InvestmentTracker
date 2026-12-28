@@ -144,6 +144,7 @@ struct WindowCloseGuard: NSViewRepresentable {
 
         @MainActor
         func windowShouldClose(_ sender: NSWindow) -> Bool {
+            guard model.commitFields() else { return false }
             let pages = model.pagesWithUnsavedEdits
             guard !pages.isEmpty else { return inner?.windowShouldClose?(sender) ?? true }
             model.confirmLeaving(pages) { ok in if ok { sender.performClose(nil) } }
