@@ -274,12 +274,59 @@ struct StatCard<Footer: View>: View {
     }
 }
 
-/// A row of summary cards that wraps to two columns in a narrow window.
+/// A row of summary cards. Cards share the full width: as many columns as fit (at least 210 pt each), but never
+/// more columns than cards, so a short row of cards stretches across the window instead of hugging the left.
 struct StatRow<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: Theme.sectionSpacing, alignment: .top)],
-                  spacing: Theme.sectionSpacing) { content }
+        StatGridLayout(spacing: Theme.sectionSpacing) { content }
+    }
+}
+
+struct StatGridLayout: Layout {
+    static let minColumnWidth: CGFloat = 210
+    var spacing: CGFloat
+
+    /// Columns for `count` cards in `width` points.
+    static func columns(count: Int, width: CGFloat, spacing: CGFloat) -> Int {
+        guard count > 0 else { return 1 }
+        let fit = Int((width + spacing) / (minColumnWidth + spacing))
+        return max(1, min(count, fit))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? CGFloat(subviews.count) * Self.minColumnWidth
+        let (rows, colWidth) = layoutRows(width: width, subviews: subviews)
+        let heights = rows.map { rowHeight($0, colWidth: colWidth, subviews: subviews) }
+        let height = heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (rows, colWidth) = layoutRows(width: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for row in rows {
+            let height = rowHeight(row, colWidth: colWidth, subviews: subviews)
+            for (col, index) in row.enumerated() {
+                let x = bounds.minX + CGFloat(col) * (colWidth + spacing)
+                subviews[index].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                      proposal: ProposedViewSize(width: colWidth, height: height))
+            }
+            y += height + spacing
+        }
+    }
+
+    private func rowHeight(_ row: [Int], colWidth: CGFloat, subviews: Subviews) -> CGFloat {
+        row.map { subviews[$0].sizeThatFits(ProposedViewSize(width: colWidth, height: nil)).height }.max() ?? 0
+    }
+
+    /// The subview indices in each row, and the width of one column.
+    private func layoutRows(width: CGFloat, subviews: Subviews) -> ([[Int]], CGFloat) {
+        let cols = Self.columns(count: subviews.count, width: width, spacing: spacing)
+        let colWidth = max(0, (width - spacing * CGFloat(cols - 1)) / CGFloat(cols))
+        let indices = Array(subviews.indices)
+        let rows = stride(from: 0, to: indices.count, by: cols).map { Array(indices[$0..<min($0 + cols, indices.count)]) }
+        return (rows, colWidth)
     }
 }
 
