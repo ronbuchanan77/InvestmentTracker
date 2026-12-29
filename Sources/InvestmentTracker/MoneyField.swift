@@ -110,10 +110,13 @@ private struct MoneyTextField: NSViewRepresentable {
             guard row >= 0, column >= 0 else { return false }
             switch balanceFocus(from: row, of: table.numberOfRows, backward: backward) {
             case .box(let next):
-                // A row not drawn before has no box, and only a guessed height, until it is laid out; scroll after that.
+                // A row not drawn before has no box until it is made, and can still report a guessed height after
+                // layout. These rows are all one height, so take it from the row the cursor is leaving.
                 guard let cell = table.view(atColumn: column, row: next, makeIfNecessary: true) else { return false }
                 table.layoutSubtreeIfNeeded()
-                Self.scroll(table, toShow: table.rect(ofRow: next))
+                var target = table.rect(ofRow: next)
+                target.size.height = table.rect(ofRow: row).height
+                Self.scroll(table, toShow: target)
                 guard let box = Self.box(in: cell) else { return false }
                 return f.window?.makeFirstResponder(box) ?? false
             case .save:
