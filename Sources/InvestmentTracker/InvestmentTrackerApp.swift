@@ -195,6 +195,7 @@ struct Sidebar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Theme.page))
                 .padding(.top, 14)
+                .demoTarget("sidebar:private")
             }
             .padding(.horizontal, 12).padding(.bottom, 16)
             .background(Theme.surface)

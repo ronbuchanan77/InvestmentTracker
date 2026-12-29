@@ -173,6 +173,7 @@ struct DashboardView: View {
                         Text(goalLine(r, latest))
                     }
                 }
+                .demoTarget("dash:goal")
             } else {
                 StatCard(title: "\(year) goal", value: "Not set") {
                     Button("Set a goal for \(year)") { model.section = .settings }.buttonStyle(.link)

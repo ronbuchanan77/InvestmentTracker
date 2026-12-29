@@ -85,5 +85,8 @@ To record the demo video again: `scripts/record-demo.sh build/demo.mp4 scripts/d
 of demo mode and records the window (the first run asks for Screen Recording permission for the Demo Recorder app).
 The voiceover is Kokoro's `af_heart` voice, added afterwards with `ffmpeg` at the times in `docs/media/demo-narration.txt`.
 
+The 33-second hero shot is a separate, shorter tour: `scripts/record-hero.sh` records it silently, the narration is
+`scripts/hero-narration.txt`, and `scripts/voice-hero.py` adds the voice.
+
 ## License
 MIT. See [LICENSE](LICENSE).

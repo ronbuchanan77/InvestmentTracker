@@ -1,7 +1,8 @@
 // The recorded demo tour (scripts/record-demo.sh): `-demo` with DEMO_TOUR=<movie.mp4> plays a scripted walk through the demo ledger (dashboard,
 // a month's balances captured from a made-up portal, then the setup pages), moving the pointer to what it uses, and
 // records the app's windows to a 1920×1080 movie through the separate Demo Recorder app (scripts/demo-recorder). A timeline of the steps is written beside the movie (.json), for
-// lining up a voiceover. The app quits when the tour ends. Used only to make the demo video.
+// lining up a voiceover. DEMO_TOUR_SCRIPT=hero plays the short marketing tour (narration: scripts/hero-narration.txt)
+// instead of the full one. The app quits when the tour ends. Used only to make the demo videos.
 import AppKit
 import InvestmentTrackerCore
 import SwiftUI
@@ -13,7 +14,7 @@ final class DemoTour {
 
     /// The tour's settings come from the environment, not the command line: extra launch arguments can stop the app
     /// opening its window. DEMO_TOUR is the movie to record (demo mode only), DEMO_RECORDER the Demo Recorder app,
-    /// DEMO_TOUR_TIMING an optional timings file.
+    /// DEMO_TOUR_TIMING an optional timings file, DEMO_TOUR_SCRIPT=hero the short tour.
     static func env(_ name: String) -> String? {
         ProcessInfo.processInfo.environment[name].flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -64,6 +65,10 @@ final class DemoTour {
         UserDefaults.standard.set(AccountsTab.accounts.rawValue, forKey: "accountsTab")
         model.shownSection = .dashboard
         dim = .total; range = .oneYear
+        if Self.env("DEMO_TOUR_SCRIPT") == "hero" { // a goal the month about to be saved meets
+            let year = Calendar.current.component(.year, from: Date())
+            model.change { try $0.saveGoal(year: year, cents: 47_500_000, replacing: year) }
+        }
         warp(to: screenPoint(window, CGPoint(x: window.frame.width * 0.6, y: 90))) // over the header, not the chart
         // Wait until the window is the active, key one, so it doesn't start out greyed.
         for _ in 0..<40 where !(NSApp.isActive && window.isKeyWindow) {
@@ -82,6 +87,84 @@ final class DemoTour {
         recorder = rec
         await pause(0.3)
 
+        if Self.env("DEMO_TOUR_SCRIPT") == "hero" { await hero(model) } else { await full(model, window) }
+
+        await rec.stop(timeline: marks)
+        finish(nil)
+    }
+
+    /// The short marketing tour: all of history, one month's balances from a portal, the goal and projection, privacy.
+    private func hero(_ model: AppModel) async {
+        mark("hook")
+        await pause("h.hook", 1.6)
+        await click(segment("dash:range", 3, of: 4)); range = .all
+        await pause("h.all", 2.8)
+
+        mark("enter")
+        await click(target("sidebar:\(SidebarItem.enter.rawValue)")); model.section = .enter
+        await pause("h.page", 0.8)
+        await capturePortal(model)
+        await pause("h.captured", 2.0)
+        fillOtherPortals(model)
+        await pause("h.filled", 1.2)
+        await click(target("enter:save"))
+        model.saveEnteredBalances()
+        await pause("h.saved", 1.0)
+
+        mark("goal")
+        range = .all
+        await click(target("sidebar:\(SidebarItem.dashboard.rawValue)")); model.section = .dashboard
+        await pause(0.5)
+        await glide(target("dash:goal"))
+        await pause("h.goal", 1.8)
+        await click(segment("dash:tab", 2, of: 3)); UserDefaults.standard.set(DashboardTab.projection.rawValue, forKey: "dashboardTab")
+        await pause("h.projection", 2.4)
+
+        mark("private")
+        await glide(target("sidebar:private"))
+        await pause("h.private", 3.6)
+
+        mark("close")
+        await click(segment("dash:tab", 0, of: 3)); UserDefaults.standard.set(DashboardTab.netWorth.rawValue, forKey: "dashboardTab")
+        await pause("h.close", 4.0)
+        mark("end")
+    }
+
+    /// Opens the first portal, signs in, and waits for its balances to be read.
+    private func capturePortal(_ model: AppModel) async {
+        guard let first = model.profiles.first, let window = model.window else { return finish("the demo has no portals") }
+        mark("portal")
+        await click(target("open:\(first.id)"))
+        model.portal.windowFrame = window.frame
+        model.portal.watchInterval = .milliseconds(700)
+        model.portal.open(first)
+        await pause("e.load", 1.3) // the page loads and the app fills in the username
+        if let r = await pageRect("#password") { await click(CGPoint(x: r.minX + 40, y: r.midY)) }
+        _ = await js("document.getElementById('password').focus()")
+        for n in 1...10 {
+            _ = await js("document.getElementById('password').value = '\(String(repeating: "x", count: n))'")
+            await pause(0.07)
+        }
+        await pause("e.typed", 0.4)
+        if let r = await pageRect("#go") { await click(CGPoint(x: r.midX, y: r.midY)) }
+        _ = await js("document.getElementById('f').requestSubmit()")
+        mark("signedIn")
+        for _ in 0..<100 where model.portal.profile != nil { await pause(0.1) } // read twice, then closed
+        mark("captured")
+    }
+
+    /// Every other account at once: the other portals, then the pension typed in.
+    private func fillOtherPortals(_ model: AppModel) {
+        for p in model.profiles.dropFirst() {
+            let payload = DemoPortal.payload(p, model)
+            model.enter.receive(p, payload, model.parse(p, payload))
+        }
+        for r in model.enter.unset {
+            model.enter.setValue(r.id, Fmt.money(DemoPortal.thisMonth(r.account, prior: r.priorCents)))
+        }
+    }
+
+    private func full(_ model: AppModel, _ window: NSWindow) async {
         // 1. The dashboard: the last year month by month, then 3 years and all of history; then each breakdown,
         //    the change chart (yearly, then monthly) and the projection.
         mark("dashboard")
@@ -115,25 +198,7 @@ final class DemoTour {
         mark("enter")
         await click(target("sidebar:\(SidebarItem.enter.rawValue)")); model.section = .enter
         await pause("e.page", 1.8)
-        guard let first = model.profiles.first else { return finish("the demo has no portals") }
-        mark("portal")
-        await click(target("open:\(first.id)"))
-        model.portal.windowFrame = window.frame
-        model.portal.watchInterval = .milliseconds(700)
-        model.portal.open(first)
-        await pause("e.load", 1.3) // the page loads and the app fills in the username
-        if let r = await pageRect("#password") { await click(CGPoint(x: r.minX + 40, y: r.midY)) }
-        _ = await js("document.getElementById('password').focus()")
-        for n in 1...10 {
-            _ = await js("document.getElementById('password').value = '\(String(repeating: "x", count: n))'")
-            await pause(0.07)
-        }
-        await pause("e.typed", 0.4)
-        if let r = await pageRect("#go") { await click(CGPoint(x: r.midX, y: r.midY)) }
-        _ = await js("document.getElementById('f').requestSubmit()")
-        mark("signedIn")
-        for _ in 0..<100 where model.portal.profile != nil { await pause(0.1) } // read twice, then closed
-        mark("captured")
+        await capturePortal(model)
         await pause("e.captured", 2.0)
 
         // 3. Every other account at once: the other portals, then the pension typed in.
@@ -211,9 +276,6 @@ final class DemoTour {
         await glide(target("settings:Portal capture"))
         await pause("g.capture", 2.2)
         mark("end")
-
-        await rec.stop(timeline: marks)
-        finish(nil)
     }
 
     /// Types `text` into a sheet field, a few letters at a time.
