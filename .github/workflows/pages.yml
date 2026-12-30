@@ -4,7 +4,7 @@ name: Pages
 on:
   push:
     branches: [main]
-  workflow_dispatch: # the Release workflow runs this after publishing
+  workflow_dispatch: # scripts/release.sh runs this after publishing
 
 permissions:
   contents: read
@@ -26,13 +26,13 @@ jobs:
           tag="$(gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest \
             --jq '.[] | select(.isLatest) | .tagName')"
           if [ -n "$tag" ]; then
-            gh release download "$tag" --pattern 'Investment-Tracker-*.dmg' --dir build/release
-            # Checking Apple's ticket needs a Mac, so the Release workflow records the result in the notes.
+            gh release download "$tag" --pattern InvestmentTracker.dmg --dir build/release
+            # Checking Apple's ticket needs a Mac, so scripts/release.sh records the result in the notes.
             SIGNING=unnotarised
             notes="$(gh release view "$tag" --json body --jq .body | tr -d '\r')"
             if grep -qxF 'Notarised by Apple.' <<<"$notes"; then SIGNING=notarised; fi
             export SIGNING
-            scripts/build-site.sh "build/release/Investment-Tracker-${tag#v}.dmg" "${tag#v}"
+            scripts/build-site.sh build/release/InvestmentTracker.dmg "${tag#v}"
           else
             scripts/build-site.sh
           fi

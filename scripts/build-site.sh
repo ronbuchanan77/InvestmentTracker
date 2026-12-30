@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fills in the landing page template (site/) and writes the result to build/site.
 # Usage: scripts/build-site.sh [dmg [version]]
-# The version defaults to Resources/Info.plist and the DMG to build/Investment-Tracker-<version>.dmg.
+# The version defaults to Resources/Info.plist and the DMG to build/dist/InvestmentTracker.dmg.
 # With no DMG the page says there is no release yet. It only says "notarised" if the DMG carries Apple's ticket.
 # Reading the ticket needs a Mac. On Linux, pass SIGNING=notarised or SIGNING=unnotarised; the default is unnotarised.
 set -euo pipefail
@@ -9,8 +9,7 @@ INPUT="${1:-}"
 case "$INPUT" in ""|/*) ;; *) INPUT="$PWD/$INPUT" ;; esac
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 VERSION="${2:-$(python3 -c 'import plistlib; print(plistlib.load(open("Resources/Info.plist", "rb"))["CFBundleShortVersionString"])')}"
-DMG_NAME="Investment-Tracker-$VERSION.dmg"
-DMG="${INPUT:-build/$DMG_NAME}"
+DMG="${INPUT:-build/dist/InvestmentTracker.dmg}"
 [[ -z "$INPUT" || -f "$DMG" ]] || { echo "$DMG not found" >&2; exit 1; }
 
 STATE=norelease KNOWN_SIGNING="${SIGNING:-}" SIGNING=none SIZE=""

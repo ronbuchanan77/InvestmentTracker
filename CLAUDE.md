@@ -15,8 +15,8 @@ The ledger in `~/Library/Application Support/InvestmentTracker` is the owner's r
 ## Release facts
 For the `release-mac-app` skill:
 - Version: `CFBundleShortVersionString` in `Resources/Info.plist`.
-- Publish: push the tag `vX.Y.Z`. `release.yml` tests, builds and publishes the GitHub Release and then redeploys the product page. Don't create the release by hand.
-- Local test DMG: `scripts/release.sh`, which writes `build/InvestmentTracker.dmg`.
+- Publish: `scripts/release.sh publish X.Y.Z <notes file>`. It sets the version, signs, notarises, tags and publishes. Don't tag or create the release by hand.
+- Test DMG: `scripts/release.sh build` writes a signed, notarised `build/dist/InvestmentTracker.dmg` and publishes nothing.
 - The product page fills in its own version and size.
 
 ## Rules
